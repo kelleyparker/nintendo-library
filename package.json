@@ -1,0 +1,14 @@
+{
+  "name": "nintendo-library",
+  "version": "1.0.0",
+  "private": true,
+  "description": "An interactive Nintendo game library rendered entirely in CSS — 14 platforms, 3D packages, cartridges and discs, no images or webfonts.",
+  "scripts": {
+    "verify": "node scripts/verify.js",
+    "serve": "python3 -m http.server 8080"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.0"
+  },
+  "license": "MIT"
+}
