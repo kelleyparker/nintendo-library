@@ -1,0 +1,1585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>NES Library — A Display Shelf</title>
+
+<!--
+  Runtime: React 18 UMD + Babel standalone (cdnjs only).
+  Styling: Tailwind CORE utility class names, defined inline below so the file is
+  fully self-contained (no CDN CSS, no webfonts, no images). Every class name used
+  in the JSX is a real Tailwind core utility, so the component can be lifted
+  verbatim into any Tailwind project. Everything Tailwind core cannot express
+  (3D transforms, procedural box art) lives in the semantic classes further down.
+-->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.26.4/babel.min.js"></script>
+<script>
+  /* Recent @babel/standalone defaults preset-react to the AUTOMATIC JSX runtime,
+     which emits `import {jsx} from "react/jsx-runtime"` — invalid inside a classic
+     <script> tag. Register a classic-runtime variant and use it below so the JSX
+     compiles to React.createElement against the UMD global. */
+  if (window.Babel) {
+    Babel.registerPreset("react-classic", {
+      presets: [[Babel.availablePresets["react"], { runtime: "classic" }]],
+    });
+  }
+</script>
+
+<style>
+/* ============================================================
+   0. TOKENS + BASE
+   ============================================================ */
+:root{
+  --font-display: Impact, Haettenschweiler, "Franklin Gothic Heavy", "Arial Narrow Bold",
+                  "Arial Black", "Helvetica Neue", sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  --ink:        #0b0b0e;
+  --shelf:      #131317;
+  --shelf-2:    #1b1b21;
+  --edge:       #2c2c34;
+  --text:       #ece7df;
+  --text-dim:   #9a948a;
+  --text-faint: #6b665e;
+  --amber:      #f0a94a;
+  --amber-deep: #b9762a;
+  --cyan:       #63b6c4;
+  --nes-red:    #d02b2b;
+
+  --box-depth: 27px;
+}
+*{ box-sizing:border-box; }
+html,body{ margin:0; padding:0; }
+body{
+  background: var(--ink);
+  color: var(--text);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+button,input,select{ font: inherit; color: inherit; }
+button{ background:none; border:none; padding:0; }
+::-webkit-scrollbar{ width:11px; height:11px; }
+::-webkit-scrollbar-track{ background:#0e0e11; }
+::-webkit-scrollbar-thumb{ background:#33333c; border-radius:6px; border:3px solid #0e0e11; }
+::-webkit-scrollbar-thumb:hover{ background:#4a4a56; }
+
+/* ============================================================
+   1. TAILWIND CORE UTILITY SUBSET (exact Tailwind values)
+   ============================================================ */
+.relative{position:relative}.absolute{position:absolute}.fixed{position:fixed}.sticky{position:sticky}
+.inset-0{top:0;right:0;bottom:0;left:0}
+.top-0{top:0}.right-0{right:0}.bottom-0{bottom:0}.left-0{left:0}
+.z-10{z-index:10}.z-20{z-index:20}.z-30{z-index:30}.z-50{z-index:50}
+.block{display:block}.inline-block{display:inline-block}.flex{display:flex}
+.inline-flex{display:inline-flex}.grid{display:grid}.hidden{display:none}
+.flex-col{flex-direction:column}.flex-row{flex-direction:row}.flex-wrap{flex-wrap:wrap}
+.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.grow{flex-grow:1}
+.items-start{align-items:flex-start}.items-center{align-items:center}
+.items-end{align-items:flex-end}.items-baseline{align-items:baseline}
+.justify-start{justify-content:flex-start}.justify-center{justify-content:center}
+.justify-between{justify-content:space-between}.justify-end{justify-content:flex-end}
+.gap-1{gap:.25rem}.gap-2{gap:.5rem}.gap-3{gap:.75rem}.gap-4{gap:1rem}
+.gap-5{gap:1.25rem}.gap-6{gap:1.5rem}.gap-8{gap:2rem}
+.w-full{width:100%}.w-auto{width:auto}.w-2{width:.5rem}.w-3{width:.75rem}.w-4{width:1rem}
+.w-5{width:1.25rem}.w-6{width:1.5rem}.w-8{width:2rem}.w-10{width:2.5rem}.w-12{width:3rem}
+.h-full{height:100%}.h-1{height:.25rem}.h-2{height:.5rem}.h-3{height:.75rem}.h-4{height:1rem}
+.h-5{height:1.25rem}.h-6{height:1.5rem}.h-8{height:2rem}.h-10{height:2.5rem}.h-12{height:3rem}
+.min-w-0{min-width:0}.max-w-xs{max-width:20rem}.max-w-sm{max-width:24rem}
+.max-w-md{max-width:28rem}.max-w-lg{max-width:32rem}.max-w-xl{max-width:36rem}
+.max-w-2xl{max-width:42rem}.max-w-5xl{max-width:64rem}.max-w-6xl{max-width:72rem}.max-w-7xl{max-width:80rem}
+.mx-auto{margin-left:auto;margin-right:auto}
+.p-0{padding:0}.p-1{padding:.25rem}.p-2{padding:.5rem}.p-3{padding:.75rem}
+.p-4{padding:1rem}.p-5{padding:1.25rem}.p-6{padding:1.5rem}.p-8{padding:2rem}
+.px-1{padding-left:.25rem;padding-right:.25rem}.px-2{padding-left:.5rem;padding-right:.5rem}
+.px-3{padding-left:.75rem;padding-right:.75rem}.px-4{padding-left:1rem;padding-right:1rem}
+.px-5{padding-left:1.25rem;padding-right:1.25rem}.px-6{padding-left:1.5rem;padding-right:1.5rem}
+.py-1{padding-top:.25rem;padding-bottom:.25rem}.py-2{padding-top:.5rem;padding-bottom:.5rem}
+.py-3{padding-top:.75rem;padding-bottom:.75rem}.py-4{padding-top:1rem;padding-bottom:1rem}
+.py-6{padding-top:1.5rem;padding-bottom:1.5rem}.py-8{padding-top:2rem;padding-bottom:2rem}
+.py-12{padding-top:3rem;padding-bottom:3rem}.py-16{padding-top:4rem;padding-bottom:4rem}
+.pt-1{padding-top:.25rem}.pt-2{padding-top:.5rem}.pt-4{padding-top:1rem}.pt-6{padding-top:1.5rem}
+.pb-2{padding-bottom:.5rem}.pb-4{padding-bottom:1rem}.pb-6{padding-bottom:1.5rem}
+.pb-16{padding-bottom:4rem}.pb-24{padding-bottom:6rem}
+.mt-1{margin-top:.25rem}.mt-2{margin-top:.5rem}.mt-3{margin-top:.75rem}.mt-4{margin-top:1rem}
+.mt-6{margin-top:1.5rem}.mt-8{margin-top:2rem}
+.mb-1{margin-bottom:.25rem}.mb-2{margin-bottom:.5rem}.mb-3{margin-bottom:.75rem}
+.mb-4{margin-bottom:1rem}.mb-6{margin-bottom:1.5rem}.mb-8{margin-bottom:2rem}
+.text-xs{font-size:.75rem;line-height:1rem}.text-sm{font-size:.875rem;line-height:1.25rem}
+.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}
+.text-xl{font-size:1.25rem;line-height:1.75rem}.text-2xl{font-size:1.5rem;line-height:2rem}
+.text-3xl{font-size:1.875rem;line-height:2.25rem}.text-4xl{font-size:2.25rem;line-height:2.5rem}
+.text-5xl{font-size:3rem;line-height:1}.text-6xl{font-size:3.75rem;line-height:1}
+.font-normal{font-weight:400}.font-medium{font-weight:500}
+.font-semibold{font-weight:600}.font-bold{font-weight:700}
+.uppercase{text-transform:uppercase}
+.tracking-wide{letter-spacing:.025em}.tracking-wider{letter-spacing:.05em}
+.tracking-widest{letter-spacing:.1em}
+.leading-none{line-height:1}.leading-tight{line-height:1.25}.leading-relaxed{line-height:1.625}
+.text-left{text-align:left}.text-center{text-align:center}.text-right{text-align:right}
+.tabular-nums{font-variant-numeric:tabular-nums}
+.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.whitespace-nowrap{white-space:nowrap}
+.rounded{border-radius:.25rem}.rounded-sm{border-radius:.125rem}.rounded-md{border-radius:.375rem}
+.rounded-lg{border-radius:.5rem}.rounded-xl{border-radius:.75rem}.rounded-2xl{border-radius:1rem}
+.rounded-full{border-radius:9999px}
+.border{border-width:1px;border-style:solid}.border-0{border-width:0}
+.border-t{border-top-width:1px;border-style:solid}.border-b{border-bottom-width:1px;border-style:solid}
+.overflow-hidden{overflow:hidden}.overflow-y-auto{overflow-y:auto}
+.opacity-0{opacity:0}.opacity-50{opacity:.5}.opacity-60{opacity:.6}
+.opacity-70{opacity:.7}.opacity-100{opacity:1}
+.cursor-pointer{cursor:pointer}.cursor-grab{cursor:grab}
+.select-none{-webkit-user-select:none;user-select:none}
+.pointer-events-none{pointer-events:none}
+.appearance-none{-webkit-appearance:none;appearance:none}
+.outline-none{outline:2px solid transparent;outline-offset:2px}
+.transition{transition-property:color,background-color,border-color,opacity,box-shadow,transform,filter;
+  transition-timing-function:cubic-bezier(.4,0,.2,1);transition-duration:150ms}
+.duration-200{transition-duration:200ms}.duration-300{transition-duration:300ms}
+.duration-500{transition-duration:500ms}
+.list-none{list-style:none}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+  clip:rect(0,0,0,0);white-space:nowrap;border-width:0}
+@media (min-width:640px){
+  .sm\:flex{display:flex}.sm\:hidden{display:none}.sm\:inline{display:inline}
+  .sm\:flex-row{flex-direction:row}.sm\:w-auto{width:auto}
+  .sm\:text-5xl{font-size:3rem;line-height:1}.sm\:text-sm{font-size:.875rem;line-height:1.25rem}
+  .sm\:p-6{padding:1.5rem}.sm\:px-6{padding-left:1.5rem;padding-right:1.5rem}
+  .sm\:gap-4{gap:1rem}
+}
+@media (min-width:768px){
+  .md\:block{display:block}.md\:flex{display:flex}.md\:text-6xl{font-size:3.75rem;line-height:1}
+  .md\:p-8{padding:2rem}.md\:px-8{padding-left:2rem;padding-right:2rem}
+}
+
+/* ============================================================
+   2. SHELF ENVIRONMENT
+   ============================================================ */
+.shelf-room{ position:relative; min-height:100vh; isolation:isolate; }
+.shelf-room::before{
+  content:""; position:fixed; inset:0; z-index:-2; pointer-events:none;
+  background:
+    radial-gradient(120% 70% at 50% -8%, rgba(255,182,92,.16) 0%, rgba(255,150,60,.06) 34%, rgba(0,0,0,0) 66%),
+    radial-gradient(90% 55% at 12% 22%, rgba(120,90,255,.055) 0%, rgba(0,0,0,0) 60%),
+    radial-gradient(80% 50% at 92% 74%, rgba(255,90,60,.05) 0%, rgba(0,0,0,0) 60%),
+    linear-gradient(180deg, #14141a 0%, #0d0d11 42%, #08080b 100%);
+}
+.shelf-room::after{
+  content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
+  background:radial-gradient(115% 85% at 50% 34%, rgba(0,0,0,0) 44%, rgba(0,0,0,.62) 100%);
+}
+.grain{
+  position:fixed; inset:0; z-index:-1; pointer-events:none; opacity:.5;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(255,255,255,.014) 0 1px, rgba(0,0,0,0) 1px 3px);
+}
+.hairline{ height:1px; background:linear-gradient(90deg,rgba(240,169,74,0) 0%,rgba(240,169,74,.55) 18%,rgba(240,169,74,.7) 50%,rgba(240,169,74,.55) 82%,rgba(240,169,74,0) 100%); }
+
+.display-face{
+  font-family:var(--font-display); text-transform:uppercase; letter-spacing:.02em;
+  font-weight:400;
+}
+.wordmark{
+  font-family:var(--font-display); text-transform:uppercase;
+  letter-spacing:.06em; line-height:.86;
+  background:linear-gradient(178deg,#fff6e6 0%,#f4d9a8 38%,#d99a3f 72%,#a55f1c 100%);
+  -webkit-background-clip:text; background-clip:text; color:transparent;
+  filter:drop-shadow(0 3px 0 rgba(0,0,0,.55)) drop-shadow(0 14px 30px rgba(255,150,60,.22));
+}
+.eyebrow{ font-family:var(--font-mono); letter-spacing:.34em; }
+
+/* ============================================================
+   3. CONTROL BAR
+   ============================================================ */
+.control-bar{
+  background:linear-gradient(180deg, rgba(24,24,29,.92) 0%, rgba(17,17,21,.88) 100%);
+  border:1px solid rgba(255,255,255,.07);
+  box-shadow:0 18px 44px -22px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.05);
+  backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+}
+.field{
+  background:rgba(9,9,12,.72); border:1px solid rgba(255,255,255,.09);
+  border-radius:.5rem; color:var(--text); transition:border-color .18s ease, box-shadow .18s ease;
+}
+.field:hover{ border-color:rgba(240,169,74,.32); }
+.field:focus, .field:focus-visible{
+  outline:none; border-color:rgba(240,169,74,.72);
+  box-shadow:0 0 0 3px rgba(240,169,74,.14);
+}
+.field::placeholder{ color:var(--text-faint); }
+select.field{
+  -webkit-appearance:none; appearance:none; cursor:pointer; padding-right:2rem;
+  background-image:linear-gradient(45deg,transparent 50%,var(--text-dim) 50%),
+                   linear-gradient(135deg,var(--text-dim) 50%,transparent 50%);
+  background-position:calc(100% - 15px) 51%, calc(100% - 10px) 51%;
+  background-size:5px 5px,5px 5px; background-repeat:no-repeat;
+}
+select.field option{ background:#15151a; color:var(--text); }
+.chip{
+  border:1px solid rgba(255,255,255,.11); border-radius:9999px;
+  background:rgba(255,255,255,.035); color:var(--text-dim);
+}
+.count-pill{
+  font-family:var(--font-mono); letter-spacing:.12em;
+  border:1px solid rgba(240,169,74,.28); background:rgba(240,169,74,.08); color:#f3c07c;
+}
+
+/* ============================================================
+   4. THE GRID + 3D BOX
+   ============================================================ */
+.game-grid{
+  display:grid; gap:1.75rem 1.75rem;
+  grid-template-columns:repeat(auto-fill, minmax(140px, 1fr));
+}
+@media (min-width:640px){ .game-grid{ grid-template-columns:repeat(auto-fill,minmax(178px,1fr)); gap:2.5rem 2rem; } }
+@media (min-width:1024px){ .game-grid{ grid-template-columns:repeat(auto-fill,minmax(196px,1fr)); } }
+
+/* perspective must sit on the DIRECT parent of the transformed node,
+   otherwise the box projects orthographically and reads flat */
+.box-wrap{ perspective:900px; perspective-origin:52% 40%; }
+
+.box-stage{
+  position:relative; width:100%; aspect-ratio:5/7; display:block;
+  transform-style:preserve-3d; cursor:pointer; text-align:left;
+  /* parallax vars are written straight to the node by the rAF loop */
+  --rx:0deg; --ry:0deg; --lift:0px; --scale:1;
+  transform:
+    translate3d(0, var(--lift), 0)
+    rotateX(calc(6deg + var(--rx)))
+    rotateY(calc(16deg + var(--ry)))
+    scale(var(--scale));
+  transition:transform .42s cubic-bezier(.22,.9,.28,1);
+  will-change:transform;
+}
+.box-stage.is-tracking{ transition:transform .12s linear; }
+.box-stage:hover{ --lift:-14px; --scale:1.045; z-index:5; }
+.box-stage:focus-visible{ outline:2px solid var(--amber); outline-offset:8px; border-radius:3px; }
+@media (max-width:639px){ .box-stage{ --scale:1 !important; } }
+
+.box-face{ position:absolute; backface-visibility:hidden; -webkit-backface-visibility:hidden; }
+.box-front{ inset:0; overflow:hidden; border-radius:2px 3px 3px 2px;
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.9); }
+/* glossy card stock — sells the box as a physical object */
+.box-front::after{
+  content:""; position:absolute; inset:0; pointer-events:none; z-index:4;
+  background:linear-gradient(108deg, rgba(255,255,255,.13) 0%, rgba(255,255,255,.05) 20%,
+             rgba(255,255,255,0) 42%, rgba(255,255,255,0) 82%, rgba(255,236,205,.07) 100%);
+}
+.box-spine{
+  right:100%; top:0; width:var(--box-depth); height:100%;
+  transform-origin:right center; transform:rotateY(-90deg);
+  /* 0% = the rear edge, 100% = the edge meeting the front cover */
+  background:linear-gradient(90deg,#050506 0%,#141418 46%,#2e2e36 84%,#4a4a55 100%);
+  border-radius:2px 0 0 2px; overflow:hidden;
+  box-shadow:inset -1px 0 0 rgba(255,231,196,.28);
+}
+.box-top{
+  bottom:100%; left:0; width:100%; height:var(--box-depth);
+  transform-origin:center bottom; transform:rotateX(90deg);
+  /* 0% = rear edge, 100% = the lit front lip under the spotlight */
+  background:linear-gradient(180deg,#191920 0%,#2f2f38 62%,#54545f 100%);
+  border-radius:2px 2px 0 0;
+  box-shadow:inset 0 -1px 0 rgba(255,231,196,.32);
+}
+.box-shadow{
+  position:absolute; left:2%; right:0%; bottom:-16px; height:30px; z-index:-1;
+  background:radial-gradient(52% 50% at 48% 50%, rgba(0,0,0,.92) 0%, rgba(0,0,0,.4) 46%, rgba(0,0,0,0) 76%);
+  filter:blur(9px); transform:translateZ(-46px);
+  transition:opacity .42s ease, transform .42s ease, filter .42s ease; opacity:.9;
+}
+.box-stage:hover .box-shadow{ opacity:1; transform:translateZ(-46px) scaleX(1.14) translateY(15px); filter:blur(14px); }
+
+/* --- spine typography --- */
+.spine-text{
+  position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  color:#f0ebe0; font-family:var(--font-display); font-size:8px; letter-spacing:.06em;
+  text-transform:uppercase; white-space:nowrap; overflow:hidden;
+  writing-mode:vertical-rl; text-orientation:mixed;
+  text-shadow:0 0 3px rgba(0,0,0,.9);
+}
+.spine-cap{ position:absolute; left:0; right:0; height:11%; background:var(--nes-red); }
+
+/* ============================================================
+   5. PROCEDURAL BOX ART (all CSS, zero images)
+   ============================================================ */
+.cover{ position:absolute; inset:0; background:#000; padding:4.5% 4.5% 4%; display:flex; flex-direction:column; }
+.cover-header{
+  height:8.5%; min-height:11px; background:#000; display:flex; align-items:center;
+  justify-content:space-between; padding:0 2px 3px; flex-shrink:0;
+}
+.cover-nes{
+  font-family:var(--font-mono); color:#efe9dd; font-size:clamp(3.2px,2.05cqw,5.2px);
+  letter-spacing:.1em; line-height:1; white-space:nowrap; opacity:.92;
+}
+.cover-nes b{ color:var(--nes-red); font-weight:700; }
+.cover-art{ position:relative; flex:1; overflow:hidden; border-radius:1px; }
+.art-layer{ position:absolute; inset:0; }
+
+.cover-title-band{
+  position:absolute; left:0; right:0; bottom:0; padding:7% 6% 6%;
+  background:linear-gradient(0deg, rgba(0,0,0,.9) 0%, rgba(0,0,0,.72) 46%, rgba(0,0,0,0) 100%);
+}
+.cover-title{
+  font-family:var(--font-display); color:#fff; text-transform:uppercase;
+  font-size:clamp(9px,8.4cqw,19px); line-height:.93; letter-spacing:.005em;
+  text-shadow:0 1px 0 rgba(0,0,0,.95), 0 0 14px rgba(0,0,0,.7);
+  overflow-wrap:break-word;
+}
+.cover-sub{
+  font-family:var(--font-mono); font-size:clamp(3.6px,2.5cqw,7px); letter-spacing:.14em;
+  text-transform:uppercase; margin-top:3%; opacity:.82;
+}
+.cover-footer{ height:9%; min-height:12px; display:flex; align-items:flex-end;
+  justify-content:space-between; padding-top:3px; flex-shrink:0; }
+.cover-code{ font-family:var(--font-mono); font-size:clamp(3.2px,2cqw,5px);
+  letter-spacing:.08em; color:#8b8579; white-space:nowrap; }
+
+/* Official Nintendo Seal placeholder — drawn, not fetched */
+.seal{
+  width:clamp(15px,11.5cqw,27px); aspect-ratio:1; border-radius:50%; flex-shrink:0;
+  background:radial-gradient(circle at 34% 28%, #fff5cf 0%, #e8c25f 34%, #b8862a 74%, #7d5613 100%);
+  box-shadow:0 0 0 1px rgba(0,0,0,.75), inset 0 0 0 1.5px rgba(255,255,255,.34),
+             0 1px 3px rgba(0,0,0,.6);
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.5px;
+  overflow:hidden;
+}
+.seal-line{ background:#4a3208; border-radius:1px; opacity:.82; }
+.seal-l1{ width:62%; height:9%; }
+.seal-l2{ width:74%; height:13%; }
+.seal-l3{ width:52%; height:9%; }
+
+/* ============================================================
+   6. DETAIL OVERLAY
+   ============================================================ */
+.overlay{
+  position:fixed; inset:0; z-index:60; background:rgba(5,5,7,.8);
+  backdrop-filter:blur(9px); -webkit-backdrop-filter:blur(9px);
+  animation:fadeIn .26s ease both; overflow-y:auto;
+  overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
+}
+@keyframes fadeIn{ from{opacity:0} to{opacity:1} }
+.panel{
+  background:linear-gradient(163deg, #1e1e25 0%, #15151a 44%, #0f0f13 100%);
+  border:1px solid rgba(255,255,255,.09); border-radius:16px;
+  box-shadow:0 46px 110px -30px rgba(0,0,0,.95), 0 0 0 1px rgba(0,0,0,.5),
+             inset 0 1px 0 rgba(255,255,255,.06);
+  animation:panelIn .44s cubic-bezier(.16,1,.3,1) both; overflow:hidden;
+}
+@keyframes panelIn{
+  from{ opacity:0; transform:translateY(26px) scale(.955) rotateX(7deg); }
+  to  { opacity:1; transform:none; }
+}
+.panel-glow{
+  position:absolute; inset:0; pointer-events:none; border-radius:16px;
+  background:radial-gradient(85% 55% at 50% 0%, rgba(240,169,74,.11) 0%, rgba(0,0,0,0) 68%);
+}
+.detail-layout{ display:grid; grid-template-columns:1fr; gap:1.75rem; }
+@media (min-width:900px){ .detail-layout{ grid-template-columns:300px 1fr; gap:2.5rem; } }
+
+.meta-cell{ border-top:1px solid rgba(255,255,255,.07); padding-top:.6rem; }
+.meta-label{ font-family:var(--font-mono); font-size:9.5px; letter-spacing:.2em;
+  text-transform:uppercase; color:var(--text-faint); }
+.meta-value{ font-size:.9rem; color:var(--text); margin-top:.2rem; line-height:1.35; }
+
+.pip{ width:14px; height:8px; border-radius:1.5px; background:rgba(255,255,255,.1);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.07); }
+.pip.on{ background:linear-gradient(180deg,#f6bd68,#c9781f); box-shadow:0 0 9px rgba(240,169,74,.45); }
+
+/* play-time bars */
+.bar-track{ height:13px; border-radius:3px; background:rgba(255,255,255,.055);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.5); overflow:hidden; }
+.bar-fill{ height:100%; border-radius:3px; transform-origin:left center;
+  animation:barGrow .82s cubic-bezier(.22,1,.3,1) both; }
+@keyframes barGrow{ from{ transform:scaleX(0) } to{ transform:scaleX(1) } }
+.bar-main{ background:linear-gradient(90deg,#c9781f 0%, var(--amber) 78%, #ffd08f 100%);
+  box-shadow:0 0 14px rgba(240,169,74,.3); }
+.bar-comp{ background:linear-gradient(90deg,#2f6a75 0%, var(--cyan) 78%, #a5e0ea 100%);
+  box-shadow:0 0 14px rgba(99,182,196,.24); }
+.bar-ghost{ position:absolute; top:0; bottom:0; width:1px; background:rgba(255,255,255,.14); }
+
+.swatch{ width:24px; height:24px; border-radius:5px; box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),
+  0 2px 6px rgba(0,0,0,.5); }
+
+.close-btn{
+  width:38px; height:38px; border-radius:9999px; display:flex; align-items:center;
+  justify-content:center; background:rgba(255,255,255,.06);
+  border:1px solid rgba(255,255,255,.11); color:var(--text-dim);
+  transition:all .18s ease; cursor:pointer;
+}
+.close-btn:hover{ background:rgba(208,43,43,.2); border-color:rgba(208,43,43,.5); color:#fff; transform:rotate(90deg); }
+
+.nav-btn{
+  font-family:var(--font-mono); font-size:11px; letter-spacing:.14em; text-transform:uppercase;
+  padding:.5rem .9rem; border-radius:8px; border:1px solid rgba(255,255,255,.1);
+  background:rgba(255,255,255,.04); color:var(--text-dim); cursor:pointer; transition:all .18s ease;
+}
+.nav-btn:hover{ color:var(--text); border-color:rgba(240,169,74,.42); background:rgba(240,169,74,.09); }
+
+/* ============================================================
+   7. 3D NES CARTRIDGE
+   ============================================================ */
+.cart-stage{
+  width:100%; height:270px; display:flex; align-items:center; justify-content:center;
+  perspective:900px; cursor:grab; touch-action:none; -webkit-user-select:none; user-select:none;
+}
+.cart-stage:active{ cursor:grabbing; }
+.cart-body{
+  position:relative; width:214px; height:196px; transform-style:preserve-3d;
+  transform:translateZ(-14px) rotateX(-11deg) rotateY(-24deg);
+}
+.cart-face{ position:absolute; backface-visibility:hidden; -webkit-backface-visibility:hidden; }
+.cart-front{ inset:0; border-radius:7px 7px 3px 3px; overflow:hidden; }
+.cart-back{ inset:0; border-radius:7px 7px 3px 3px; transform:translateZ(-28px) rotateY(180deg); overflow:hidden; }
+.cart-left{ right:100%; top:0; width:28px; height:100%; transform-origin:right center;
+  transform:rotateY(-90deg); border-radius:3px 0 0 2px; }
+.cart-right{ left:100%; top:0; width:28px; height:100%; transform-origin:left center;
+  transform:rotateY(90deg); border-radius:0 3px 2px 0; }
+.cart-top{ bottom:100%; left:0; width:100%; height:28px; transform-origin:center bottom;
+  transform:rotateX(90deg); border-radius:3px 3px 0 0; }
+.cart-bottom{ top:100%; left:0; width:100%; height:28px; transform-origin:center top;
+  transform:rotateX(-90deg); border-radius:0 0 3px 3px; }
+
+.cart-ridges{
+  position:absolute; left:0; right:0; top:0; height:23%;
+  background-image:repeating-linear-gradient(180deg,
+    rgba(255,255,255,.20) 0px, rgba(255,255,255,.20) 1px,
+    rgba(0,0,0,.16) 2px, rgba(0,0,0,.24) 4px, rgba(255,255,255,.05) 5px, rgba(255,255,255,.05) 6px);
+  border-bottom:1px solid rgba(0,0,0,.3);
+}
+.cart-bevel{ position:absolute; inset:0; border-radius:7px 7px 3px 3px; pointer-events:none;
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.26), inset 0 -3px 8px rgba(0,0,0,.42),
+             inset 2px 0 0 rgba(255,255,255,.1), inset -3px 0 8px rgba(0,0,0,.3); }
+.cart-notch{
+  position:absolute; left:11%; right:11%; bottom:0; height:11%;
+  background:linear-gradient(180deg, rgba(0,0,0,.42) 0%, rgba(0,0,0,.72) 100%);
+  border-radius:5px 5px 0 0;
+  box-shadow:inset 0 3px 6px rgba(0,0,0,.8);
+}
+.cart-label{
+  position:absolute; left:8%; right:8%; top:29%; bottom:16%;
+  border-radius:3px; overflow:hidden; display:flex; flex-direction:column;
+  box-shadow:0 0 0 1px rgba(0,0,0,.4), inset 0 0 0 1px rgba(255,255,255,.5),
+             0 2px 5px rgba(0,0,0,.35);
+  background:linear-gradient(180deg,#f4efe4 0%,#e6dfd0 100%);
+}
+.cart-label-band{ height:26%; display:flex; align-items:center; padding:0 7px; }
+.cart-label-title{
+  font-family:var(--font-display); text-transform:uppercase; color:#1a1a1a;
+  font-size:12px; line-height:.98; letter-spacing:.01em; padding:6px 7px 0; flex:1;
+  overflow:hidden;
+}
+.cart-label-foot{
+  font-family:var(--font-mono); font-size:6.5px; letter-spacing:.1em; color:#6a6357;
+  padding:0 7px 5px; display:flex; justify-content:space-between; text-transform:uppercase;
+}
+.cart-screw{ position:absolute; width:9px; height:9px; border-radius:50%;
+  background:radial-gradient(circle at 35% 32%, #6c6c6c, #262626 70%);
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.5); }
+.cart-hint{ font-family:var(--font-mono); font-size:9.5px; letter-spacing:.18em;
+  text-transform:uppercase; color:var(--text-faint); }
+
+/* ============================================================
+   8. MISC
+   ============================================================ */
+.card-caption{ transition:color .28s ease, opacity .28s ease; }
+.box-wrap:hover .card-caption{ color:var(--amber); }
+.fade-up{ animation:fadeUp .5s cubic-bezier(.2,.8,.3,1) both; }
+@keyframes fadeUp{ from{ opacity:0; transform:translateY(16px) } to{ opacity:1; transform:none } }
+.est{ color:var(--text-faint); font-family:var(--font-mono); font-size:10px; letter-spacing:.06em; }
+
+@media (prefers-reduced-motion: reduce){
+  *, *::before, *::after{ animation-duration:.01ms !important; animation-iteration-count:1 !important;
+    transition-duration:.01ms !important; }
+  .box-stage{ transition:none !important; }
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div class="grain"></div>
+
+<script type="text/babel" data-presets="react-classic">
+const { useState, useMemo, useRef, useEffect, useCallback, useLayoutEffect } = React;
+
+/* ================================================================
+   THE DATA
+   ----------------------------------------------------------------
+   This is the ONLY place you add games. Everything downstream —
+   franchise filter, genre filter, sort options, the play-time bar
+   scale, the box art, the cartridge colour — is derived from these
+   objects at render time. Dropping in the remaining ~690 licensed
+   North American NES titles means appending entries here and
+   nothing else.
+
+   Field contract
+   --------------
+   id                  string   stable slug, used as React key
+   title               string
+   franchise           string   powers the franchise filter ("—" if standalone)
+   developer           string
+   publisher           string
+   releaseYear         number   NORTH AMERICAN release
+   genre               string   powers the genre filter
+   players             string
+   mainStoryHours      number   critical path
+   completionistHours  number   100% / everything
+   difficulty          1..5
+   cartridgeColor      hex      the physical plastic
+   boxArtPalette       hex[3-4] sampled from the real cover
+   boxArtStyle         string   human-readable; ALSO drives which
+                                procedural cover composition renders
+                                (see motifFor() — keyword matched)
+   notableFor          string   one sentence
+   salesMillions       number|null
+   uncertain           string[] field names whose values are best
+                                estimates rather than firm figures.
+                                Rendered with a "≈" and footnoted.
+
+   NOTE ON PLAY TIMES: these are community-average style figures and
+   are approximate for every title by nature — the `uncertain` array
+   is reserved for facts that are shakier than that baseline.
+   ================================================================ */
+const GAMES = [
+  {
+    id: "super-mario-bros",
+    title: "Super Mario Bros.",
+    franchise: "Mario",
+    developer: "Nintendo R&D4",
+    publisher: "Nintendo",
+    releaseYear: 1985,
+    genre: "Platformer",
+    players: "1–2 alternating",
+    mainStoryHours: 1.5,
+    completionistHours: 5,
+    difficulty: 3,
+    cartridgeColor: "#9d9d9d",
+    boxArtPalette: ["#5AA9E6", "#E52521", "#43B047", "#F7D51D"],
+    boxArtStyle: "Bright blue sky over rolling green hills, Mario mid-jump, bold red logo",
+    notableFor: "The pack-in cartridge that taught a generation how to read a side-scrolling screen.",
+    salesMillions: 40.24,
+    uncertain: [],
+  },
+  {
+    id: "super-mario-bros-2",
+    title: "Super Mario Bros. 2",
+    franchise: "Mario",
+    developer: "Nintendo R&D4",
+    publisher: "Nintendo",
+    releaseYear: 1988,
+    genre: "Platformer",
+    players: "1 player",
+    mainStoryHours: 2.5,
+    completionistHours: 7,
+    difficulty: 3,
+    cartridgeColor: "#9d9d9d",
+    boxArtPalette: ["#E8452A", "#F2C14E", "#7FBF4D", "#2B4C8C"],
+    boxArtStyle: "Sun-bleached desert horizon, four playable characters, warm orange sky",
+    notableFor: "A reskin of Doki Doki Panic for the West, which is why picking things up and throwing them became a Mario verb.",
+    salesMillions: 7.46,
+    uncertain: [],
+  },
+  {
+    id: "super-mario-bros-3",
+    title: "Super Mario Bros. 3",
+    franchise: "Mario",
+    developer: "Nintendo R&D4",
+    publisher: "Nintendo",
+    releaseYear: 1990,
+    genre: "Platformer",
+    players: "1–2 alternating",
+    mainStoryHours: 4,
+    completionistHours: 10,
+    difficulty: 3,
+    cartridgeColor: "#9d9d9d",
+    boxArtPalette: ["#0B0B0B", "#E62E2E", "#F5A623", "#FFFFFF"],
+    boxArtStyle: "Black box background, raccoon Mario in flight, huge orange numeral three",
+    notableFor: "Introduced the world map, the suit-based power-up system, and a two-year hype campaign that included a feature film.",
+    salesMillions: 17.28,
+    uncertain: [],
+  },
+  {
+    id: "mario-bros",
+    title: "Mario Bros.",
+    franchise: "Mario",
+    developer: "Nintendo R&D1",
+    publisher: "Nintendo",
+    releaseYear: 1986,
+    genre: "Arcade Action",
+    players: "1–2 simultaneous",
+    mainStoryHours: 1,
+    completionistHours: 2.5,
+    difficulty: 3,
+    cartridgeColor: "#9d9d9d",
+    boxArtPalette: ["#1B4FA0", "#E52521", "#2FA84F", "#F5D547"],
+    boxArtStyle: "Flat blue sewer backdrop, Mario and Luigi on green pipe platforms",
+    notableFor: "The arcade port that gave Luigi his first playable appearance and made Mario a plumber.",
+    salesMillions: null,
+    uncertain: ["salesMillions", "developer"],
+  },
+  {
+    id: "dr-mario",
+    title: "Dr. Mario",
+    franchise: "Mario",
+    developer: "Nintendo R&D1",
+    publisher: "Nintendo",
+    releaseYear: 1990,
+    genre: "Puzzle",
+    players: "1–2 simultaneous",
+    mainStoryHours: 2,
+    completionistHours: 8,
+    difficulty: 3,
+    cartridgeColor: "#9d9d9d",
+    boxArtPalette: ["#F2EFE6", "#E23B2E", "#3B5FE2", "#F2D024"],
+    boxArtStyle: "Clean white clinical field, tiled capsule and virus motif, Mario in a lab coat",
+    notableFor: "Nintendo's answer to Tetris, and the reason red, blue and yellow viruses are permanently lodged in the collective memory.",
+    salesMillions: 2.2,
+    uncertain: ["salesMillions"],
+  },
+  {
+    id: "wrecking-crew",
+    title: "Wrecking Crew",
+    franchise: "Mario",
+    developer: "Nintendo R&D1",
+    publisher: "Nintendo",
+    releaseYear: 1985,
+    genre: "Action Puzzle",
+    players: "1–2 alternating",
+    mainStoryHours: 2,
+    completionistHours: 6,
+    difficulty: 3,
+    cartridgeColor: "#9d9d9d",
+    boxArtPalette: ["#0A0A0A", "#E23B2E", "#F5A623", "#4A9BE8"],
+    boxArtStyle: "Launch-era black box, stark grid layout, hard-hat Mario with a hammer",
+    notableFor: "A launch black box title with a full level editor built in — one you could not save without a Famicom cassette recorder.",
+    salesMillions: null,
+    uncertain: ["salesMillions"],
+  },
+  {
+    id: "marios-time-machine",
+    title: "Mario's Time Machine",
+    franchise: "Mario",
+    developer: "Radical Entertainment",
+    publisher: "The Software Toolworks",
+    releaseYear: 1994,
+    genre: "Educational",
+    players: "1 player",
+    mainStoryHours: 2,
+    completionistHours: 4,
+    difficulty: 2,
+    cartridgeColor: "#9d9d9d",
+    boxArtPalette: ["#2B1B5E", "#E52521", "#F5C518", "#5AC8E8"],
+    boxArtStyle: "Deep purple void of swirling time-vortex starfield, Mario at a console",
+    notableFor: "One of the licensed Mario edutainment oddities — the NES build is a different, later port than the 1993 SNES and DOS versions.",
+    salesMillions: null,
+    uncertain: ["developer", "publisher", "releaseYear", "mainStoryHours", "completionistHours", "salesMillions"],
+  },
+  {
+    id: "legend-of-zelda",
+    title: "The Legend of Zelda",
+    franchise: "Zelda",
+    developer: "Nintendo R&D4",
+    publisher: "Nintendo",
+    releaseYear: 1987,
+    genre: "Action-Adventure",
+    players: "1 player",
+    mainStoryHours: 6.5,
+    completionistHours: 13,
+    difficulty: 4,
+    cartridgeColor: "#C9A227",
+    boxArtPalette: ["#0A0A0A", "#D4AF37", "#C0A062", "#8B1A1A"],
+    boxArtStyle: "Gold foil emblem crest on black, sword and shield centred",
+    notableFor: "Shipped in a gold cartridge with battery-backed saves, and let you wander off in any direction from the first screen.",
+    salesMillions: 6.51,
+    uncertain: [],
+  },
+  {
+    id: "zelda-ii",
+    title: "Zelda II: The Adventure of Link",
+    franchise: "Zelda",
+    developer: "Nintendo R&D4",
+    publisher: "Nintendo",
+    releaseYear: 1988,
+    genre: "Action RPG",
+    players: "1 player",
+    mainStoryHours: 11,
+    completionistHours: 17,
+    difficulty: 5,
+    cartridgeColor: "#C9A227",
+    boxArtPalette: ["#0A0A0A", "#D4AF37", "#B8860B", "#2E5E3A"],
+    boxArtStyle: "Gold foil emblem on black, Link in profile with raised blade",
+    notableFor: "The side-scrolling black sheep, with experience levels, towns, magic and a difficulty curve that ends careers.",
+    salesMillions: 4.38,
+    uncertain: [],
+  },
+  {
+    id: "metroid",
+    title: "Metroid",
+    franchise: "Metroid",
+    developer: "Nintendo R&D1",
+    publisher: "Nintendo",
+    releaseYear: 1987,
+    genre: "Action-Adventure",
+    players: "1 player",
+    mainStoryHours: 5.5,
+    completionistHours: 10,
+    difficulty: 4,
+    cartridgeColor: "#9d9d9d",
+    boxArtPalette: ["#12102A", "#F26522", "#7B4FBF", "#E8E8F0"],
+    boxArtStyle: "Alien space cavern in dark violet, Samus armoured against a starfield",
+    notableFor: "Non-linear, password-driven, and hid the reveal that the armoured bounty hunter was a woman behind a speedrun.",
+    salesMillions: 2.73,
+    uncertain: [],
+  },
+];
+
+/* ================================================================
+   DERIVED HELPERS
+   ================================================================ */
+const FIELD_LABELS = {
+  developer: "developer", publisher: "publisher", releaseYear: "release year",
+  mainStoryHours: "main story", completionistHours: "completionist",
+  salesMillions: "sales", difficulty: "difficulty",
+};
+
+const isEst = (game, field) => Array.isArray(game.uncertain) && game.uncertain.includes(field);
+
+function hashOf(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return Math.abs(h);
+}
+
+/* boxArtStyle text -> which procedural composition to draw.
+   Keyword driven, so new entries get a sensible cover for free. */
+function motifFor(game) {
+  const s = (game.boxArtStyle || "").toLowerCase();
+  if (/black box|launch|grid layout/.test(s)) return "blackbox";
+  if (/emblem|crest|foil|shield/.test(s)) return "emblem";
+  if (/star|space|alien|vortex|cosmic|void/.test(s)) return "starfield";
+  if (/tile|capsule|virus|clinical|pill|checker/.test(s)) return "tiles";
+  if (/sky|hill|horizon|desert|cloud|sewer|backdrop/.test(s)) return "horizon";
+  return "portrait";
+}
+
+const pal = (g, i, fallback) => (g.boxArtPalette && g.boxArtPalette[i]) || fallback;
+
+function shade(hex, amt) {
+  const h = hex.replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16);
+  const cl = v => Math.max(0, Math.min(255, Math.round(v)));
+  const r = cl(((n >> 16) & 255) + amt), g = cl(((n >> 8) & 255) + amt), b = cl((n & 255) + amt);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+const fmtHours = h => (h == null ? "—" : (h % 1 === 0 ? String(h) : h.toFixed(1)) + " h");
+
+function lum(hex) {
+  const h = hex.replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16);
+  return 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255);
+}
+/* brightest swatch in the palette — used for light sources so a dark
+   accent colour never ends up rendering as "the sun" */
+const brightest = g => (g.boxArtPalette || ["#ffffff"]).reduce((a, b) => (lum(b) > lum(a) ? b : a));
+
+/* ================================================================
+   PROCEDURAL COVER ART
+   ================================================================ */
+function CoverArt({ game }) {
+  const motif = motifFor(game);
+  const c0 = pal(game, 0, "#1a1a1a"), c1 = pal(game, 1, "#d02b2b");
+  const c2 = pal(game, 2, "#f0a94a"), c3 = pal(game, 3, "#ffffff");
+  const seed = hashOf(game.id);
+
+  if (motif === "horizon") {
+    const sunX = 18 + (seed % 26);
+    const sun = brightest(game);
+    return (
+      <React.Fragment>
+        {/* sky */}
+        <div className="art-layer" style={{ background: `linear-gradient(180deg, ${shade(c0, 34)} 0%, ${c0} 40%, ${shade(c0, 14)} 62%)` }} />
+        {/* sun + clouds */}
+        <div className="art-layer" style={{
+          background: `radial-gradient(22% 15% at ${sunX}% 18%, ${sun} 0%, ${sun}66 40%, transparent 72%)` }} />
+        <div style={{ position: "absolute", left: (52 + seed % 16) + "%", top: "13%", width: "26%", height: "9%",
+          background: "#ffffff", opacity: .8, borderRadius: "9999px" }} />
+        <div style={{ position: "absolute", left: (56 + seed % 16) + "%", top: "9.5%", width: "13%", height: "7%",
+          background: "#ffffff", opacity: .8, borderRadius: "9999px" }} />
+        <div style={{ position: "absolute", left: "8%", top: "24%", width: "17%", height: "6%",
+          background: "#ffffff", opacity: .52, borderRadius: "9999px" }} />
+        <div style={{ position: "absolute", left: "12%", top: "21%", width: "9%", height: "5%",
+          background: "#ffffff", opacity: .52, borderRadius: "9999px" }} />
+        {/* rolling hills */}
+        <div style={{ position: "absolute", left: "-14%", bottom: "22%", width: "62%", height: "26%",
+          borderRadius: "50% 50% 0 0", background: shade(c2, -46) }} />
+        <div style={{ position: "absolute", right: "-16%", bottom: "22%", width: "70%", height: "31%",
+          borderRadius: "50% 50% 0 0", background: shade(c2, -30) }} />
+        {/* ground */}
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: "24%",
+          background: `linear-gradient(180deg, ${c2} 0%, ${shade(c2, -44)} 100%)`,
+          boxShadow: `inset 0 2px 0 ${shade(c2, 44)}` }} />
+        {/* pipe with lip */}
+        <div style={{ position: "absolute", left: "60%", bottom: "24%", width: "13%", height: "20%",
+          background: `linear-gradient(90deg, ${shade(c2, 22)} 0%, ${shade(c2, -18)} 46%, ${shade(c2, -62)} 100%)` }} />
+        <div style={{ position: "absolute", left: "57.5%", bottom: "42%", width: "18%", height: "6%",
+          borderRadius: "2px 2px 0 0",
+          background: `linear-gradient(90deg, ${shade(c2, 34)} 0%, ${shade(c2, -8)} 46%, ${shade(c2, -56)} 100%)` }} />
+        {/* floating block */}
+        <div style={{ position: "absolute", left: "20%", bottom: "50%", width: "13%", height: "9%",
+          background: `linear-gradient(180deg, ${shade(c1, 30)} 0%, ${c1} 55%, ${shade(c1, -46)} 100%)`,
+          borderRadius: "1px", boxShadow: `0 3px 10px ${c1}55, inset 0 0 0 1px ${shade(c1, -70)}` }} />
+        <div className="art-layer" style={{ background: "linear-gradient(180deg, rgba(0,0,0,.3) 0%, transparent 30%)" }} />
+      </React.Fragment>
+    );
+  }
+  if (motif === "starfield") {
+    const dots = [];
+    for (let i = 0; i < 26; i++) {
+      const x = (hashOf(game.id + "x" + i) % 100), y = (hashOf(game.id + "y" + i) % 100);
+      const s = 1 + (hashOf(game.id + "s" + i) % 2);
+      dots.push(`radial-gradient(circle at ${x}% ${y}%, #ffffff 0px, #ffffff ${s * 0.5}px, transparent ${s * 0.9}px)`);
+    }
+    return (
+      <React.Fragment>
+        <div className="art-layer" style={{ background: `linear-gradient(160deg, ${shade(c0, 26)} 0%, ${c0} 52%, #05050c 100%)` }} />
+        <div className="art-layer" style={{ background: dots.join(","), opacity: .72 }} />
+        <div className="art-layer" style={{ background: `radial-gradient(45% 30% at 74% 24%, ${c2}66 0%, transparent 66%)` }} />
+        <div style={{ position: "absolute", left: "-18%", bottom: "-34%", width: "88%", height: "72%",
+          borderRadius: "50%", background: `linear-gradient(140deg, ${c2} 0%, ${shade(c2, -70)} 72%)`,
+          boxShadow: `0 -8px 34px ${c2}44` }} />
+        <div style={{ position: "absolute", left: "48%", top: "26%", width: "26%", height: "46%",
+          background: `linear-gradient(180deg, ${c3} 0%, ${c1} 68%, ${shade(c1, -60)} 100%)`,
+          borderRadius: "48% 48% 34% 34%", boxShadow: `0 0 22px ${c1}66` }} />
+      </React.Fragment>
+    );
+  }
+  if (motif === "blackbox") {
+    /* the 1985 launch "black box" look: flat black field, thin grid, one bold graphic */
+    return (
+      <React.Fragment>
+        <div className="art-layer" style={{ background: "linear-gradient(180deg,#0e0e0e 0%,#000 100%)" }} />
+        <div className="art-layer" style={{
+          background: `repeating-linear-gradient(0deg, ${c3}1f 0 1px, transparent 1px 9%),
+                       repeating-linear-gradient(90deg, ${c3}18 0 1px, transparent 1px 11%)` }} />
+        {/* scaffold: uprights + rungs */}
+        {[26, 52, 78].map(x => (
+          <div key={x} style={{ position: "absolute", left: x + "%", top: "20%", width: "6%", height: "58%",
+            background: `linear-gradient(90deg, ${shade(c1, 34)} 0%, ${c1} 40%, ${shade(c1, -54)} 100%)`,
+            boxShadow: `0 0 14px ${c1}44` }} />
+        ))}
+        {[30, 50, 70].map(y => (
+          <div key={y} style={{ position: "absolute", left: "20%", right: "14%", top: y + "%", height: "4.5%",
+            background: `linear-gradient(180deg, ${shade(c2, 32)} 0%, ${c2} 45%, ${shade(c2, -50)} 100%)` }} />
+        ))}
+        {/* hammer stroke */}
+        <div style={{ position: "absolute", left: "12%", top: "34%", width: "42%", height: "5%",
+          transform: "rotate(-34deg)", transformOrigin: "left center",
+          background: `linear-gradient(90deg, ${shade(c3, -30)} 0%, ${c3} 100%)`, borderRadius: "1px" }} />
+        <div className="art-layer" style={{ background: `radial-gradient(62% 44% at 50% 42%, ${c3}14 0%, transparent 72%)` }} />
+      </React.Fragment>
+    );
+  }
+  if (motif === "emblem") {
+    return (
+      <React.Fragment>
+        <div className="art-layer" style={{ background: "radial-gradient(70% 50% at 50% 36%, #1c1a13 0%, #000 76%)" }} />
+        <div className="art-layer" style={{
+          background: `conic-gradient(from 210deg at 50% 40%, transparent 0deg, ${c1}22 40deg, transparent 80deg,
+                       ${c1}18 150deg, transparent 200deg, ${c1}22 300deg, transparent 360deg)` }} />
+        {/* shield */}
+        <div style={{ position: "absolute", left: "50%", top: "40%", width: "46%", height: "52%",
+          transform: "translate(-50%,-50%)",
+          clipPath: "polygon(50% 0%, 100% 13%, 100% 52%, 50% 100%, 0% 52%, 0% 13%)",
+          background: `linear-gradient(148deg, ${shade(c1, 74)} 0%, ${c1} 38%, ${shade(c1, -34)} 72%, ${shade(c1, -68)} 100%)`,
+          filter: `drop-shadow(0 0 18px ${c1}88)` }} />
+        <div style={{ position: "absolute", left: "50%", top: "40%", width: "34%", height: "39%",
+          transform: "translate(-50%,-50%)",
+          clipPath: "polygon(50% 0%, 100% 13%, 100% 52%, 50% 100%, 0% 52%, 0% 13%)",
+          background: `linear-gradient(148deg, ${shade(c1, -58)} 0%, ${shade(c1, -20)} 100%)`, opacity: .55 }} />
+        {/* sword: blade, guard, pommel */}
+        <div style={{ position: "absolute", left: "50%", top: "16%", width: "7%", height: "50%",
+          transform: "translateX(-50%)",
+          clipPath: "polygon(50% 0%, 100% 16%, 100% 100%, 0% 100%, 0% 16%)",
+          background: `linear-gradient(90deg, ${shade(c2, 62)} 0%, ${c2} 42%, ${shade(c2, -52)} 100%)` }} />
+        <div style={{ position: "absolute", left: "50%", top: "62%", width: "27%", height: "5%",
+          transform: "translateX(-50%)", borderRadius: "9999px",
+          background: `linear-gradient(90deg, ${shade(c2, -44)} 0%, ${shade(c2, 40)} 50%, ${shade(c2, -44)} 100%)` }} />
+        <div style={{ position: "absolute", left: "50%", top: "66%", width: "5%", height: "10%",
+          transform: "translateX(-50%)", background: shade(c2, -22) }} />
+        <div style={{ position: "absolute", left: "50%", top: "75%", width: "9%", height: "5%",
+          transform: "translateX(-50%)", borderRadius: "9999px", background: shade(c2, 20) }} />
+        <div className="art-layer" style={{
+          background: `linear-gradient(105deg, transparent 32%, ${c1}33 46%, transparent 60%)` }} />
+      </React.Fragment>
+    );
+  }
+  if (motif === "tiles") {
+    return (
+      <React.Fragment>
+        <div className="art-layer" style={{ background: `linear-gradient(180deg, ${c0} 0%, ${shade(c0, -18)} 100%)` }} />
+        <div className="art-layer" style={{
+          background: `repeating-linear-gradient(0deg, rgba(0,0,0,.09) 0 1px, transparent 1px 12.5%),
+                       repeating-linear-gradient(90deg, rgba(0,0,0,.09) 0 1px, transparent 1px 16.6%)` }} />
+        {[[16, 58, c1], [40, 70, c2], [64, 52, c3], [22, 80, c3], [70, 78, c1], [46, 40, c2]].map((t, i) => (
+          <div key={i} style={{
+            position: "absolute", left: t[0] + "%", top: t[1] + "%", width: "14%", height: "9%",
+            background: `linear-gradient(180deg, ${shade(t[2], 40)} 0%, ${t[2]} 55%, ${shade(t[2], -40)} 100%)`,
+            borderRadius: "9999px", boxShadow: "0 2px 5px rgba(0,0,0,.28)",
+            transform: `rotate(${(hashOf(game.id + i) % 60) - 30}deg)` }} />
+        ))}
+        <div className="art-layer" style={{ background: "radial-gradient(60% 42% at 50% 26%, rgba(255,255,255,.5) 0%, transparent 72%)" }} />
+      </React.Fragment>
+    );
+  }
+  /* portrait — diagonal wedges + a silhouette mass */
+  return (
+    <React.Fragment>
+      <div className="art-layer" style={{ background: `linear-gradient(155deg, ${shade(c0, 34)} 0%, ${c0} 46%, ${shade(c0, -34)} 100%)` }} />
+      <div className="art-layer" style={{
+        background: `linear-gradient(112deg, transparent 30%, ${c1}cc 30%, ${c1}cc 44%, transparent 44%),
+                     linear-gradient(112deg, transparent 56%, ${c2}aa 56%, ${c2}aa 64%, transparent 64%)` }} />
+      <div style={{ position: "absolute", left: "50%", bottom: "6%", width: "52%", height: "62%",
+        transform: "translateX(-50%)", borderRadius: "46% 46% 18% 18%",
+        background: `linear-gradient(180deg, ${c3} 0%, ${shade(c3, -70)} 100%)`, opacity: .9,
+        boxShadow: `0 0 26px ${c3}33` }} />
+      <div className="art-layer" style={{ background: "linear-gradient(180deg, rgba(0,0,0,.3) 0%, transparent 40%)" }} />
+    </React.Fragment>
+  );
+}
+
+function Seal() {
+  return (
+    <div className="seal" aria-hidden="true" title="Official Nintendo Seal of Quality">
+      <div className="seal-line seal-l1" /><div className="seal-line seal-l2" /><div className="seal-line seal-l3" />
+    </div>
+  );
+}
+
+function BoxCover({ game }) {
+  return (
+    <div className="cover" style={{ containerType: "inline-size" }}>
+      <div className="cover-header">
+        <span className="cover-nes"><b>■</b> NINTENDO ENTERTAINMENT SYSTEM<b>®</b></span>
+      </div>
+      <div className="cover-art">
+        <CoverArt game={game} />
+        <div className="cover-title-band">
+          <div className="cover-title" style={{ color: "#fff" }}>{game.title}</div>
+          <div className="cover-sub" style={{ color: pal(game, 2, "#f0a94a") }}>{game.genre}</div>
+        </div>
+      </div>
+      <div className="cover-footer">
+        <span className="cover-code">{game.players.replace("–", "-")}</span>
+        <Seal />
+      </div>
+    </div>
+  );
+}
+
+/* ================================================================
+   3D BOX CARD
+   ================================================================ */
+function GameBox({ game, index, onOpen, registerNode }) {
+  const ref = useRef(null);
+  useEffect(() => registerNode(ref.current), [registerNode]);
+
+  return (
+    <div className="box-wrap fade-up" style={{ animationDelay: Math.min(index, 24) * 26 + "ms" }}>
+      <button
+        ref={ref}
+        className="box-stage"
+        onClick={() => onOpen(game)}
+        aria-label={`${game.title}, ${game.releaseYear}. Open details.`}
+      >
+        <div className="box-shadow" aria-hidden="true" />
+        <div className="box-face box-top" aria-hidden="true" />
+        <div className="box-face box-spine" aria-hidden="true">
+          <div className="spine-cap" style={{ top: 0 }} />
+          <div className="spine-cap" style={{ bottom: 0, background: pal(game, 1, "#d02b2b") }} />
+          <div className="spine-text">{game.title}</div>
+        </div>
+        <div className="box-face box-front">
+          <BoxCover game={game} />
+        </div>
+      </button>
+      <div className="mt-3 px-1">
+        <div className="card-caption text-sm font-semibold leading-tight truncate" style={{ color: "#ddd6ca" }}>
+          {game.title}
+        </div>
+        <div className="text-xs mt-1 tabular-nums" style={{ color: "var(--text-faint)", fontFamily: "var(--font-mono)", letterSpacing: ".08em" }}>
+          {game.releaseYear} · {game.franchise}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ================================================================
+   POINTER PARALLAX ENGINE
+   Writes CSS custom properties directly onto registered DOM nodes
+   inside one rAF loop. No React state, no re-renders — this is what
+   keeps it viable at 700 boxes rather than 10.
+   ================================================================ */
+function useParallax(enabled) {
+  const nodes = useRef(new Set());
+  const pointer = useRef({ x: -9999, y: -9999, active: false });
+  const raf = useRef(0);
+
+  const registerNode = useCallback(node => {
+    if (!node) return;
+    nodes.current.add(node);
+    return () => nodes.current.delete(node);
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const RADIUS = 460, MAX_Y = 7, MAX_X = 4.5;
+
+    const onMove = e => {
+      if (e.pointerType === "touch") return;
+      pointer.current.x = e.clientX; pointer.current.y = e.clientY; pointer.current.active = true;
+    };
+    const onLeave = () => { pointer.current.active = false; };
+
+    const tick = () => {
+      const p = pointer.current;
+      nodes.current.forEach(node => {
+        if (!node.isConnected) { nodes.current.delete(node); return; }
+        const r = node.getBoundingClientRect();
+        if (r.bottom < -180 || r.top > window.innerHeight + 180) return; // offscreen: skip
+        if (!p.active) {
+          node.style.setProperty("--rx", "0deg");
+          node.style.setProperty("--ry", "0deg");
+          node.classList.remove("is-tracking");
+          return;
+        }
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const dx = p.x - cx, dy = p.y - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > RADIUS) {
+          node.style.setProperty("--rx", "0deg");
+          node.style.setProperty("--ry", "0deg");
+          node.classList.remove("is-tracking");
+          return;
+        }
+        const falloff = 1 - dist / RADIUS;                 // 1 at the pointer, 0 at the edge
+        const ry = (dx / RADIUS) * MAX_Y * 2 * falloff;    // turn toward the pointer
+        const rx = (-dy / RADIUS) * MAX_X * 2 * falloff;
+        node.classList.add("is-tracking");
+        node.style.setProperty("--ry", ry.toFixed(2) + "deg");
+        node.style.setProperty("--rx", rx.toFixed(2) + "deg");
+      });
+      raf.current = requestAnimationFrame(tick);
+    };
+
+    const root = document.documentElement;
+    window.addEventListener("pointermove", onMove, { passive: true });
+    root.addEventListener("mouseleave", onLeave);
+    window.addEventListener("blur", onLeave);
+    raf.current = requestAnimationFrame(tick);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      root.removeEventListener("mouseleave", onLeave);
+      window.removeEventListener("blur", onLeave);
+      cancelAnimationFrame(raf.current);
+    };
+  }, [enabled]);
+
+  return registerNode;
+}
+
+/* ================================================================
+   3D CARTRIDGE — auto-rotates, drag to spin
+   ================================================================ */
+function Cartridge({ game }) {
+  const bodyRef = useRef(null);
+  const state = useRef({ angle: -24, vel: 0, dragging: false, lastX: 0, auto: true });
+  const raf = useRef(0);
+
+  useEffect(() => {
+    state.current = { angle: -24, vel: 0, dragging: false, lastX: 0, auto: true };
+  }, [game.id]);
+
+  useEffect(() => {
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const tick = () => {
+      const s = state.current;
+      if (!s.dragging) {
+        if (Math.abs(s.vel) > 0.02) { s.angle += s.vel; s.vel *= 0.94; }
+        else if (s.auto && !reduced) { s.angle += 0.22; }
+      }
+      if (bodyRef.current) {
+        bodyRef.current.style.transform =
+          `translateZ(-14px) rotateX(-11deg) rotateY(${s.angle.toFixed(2)}deg)`;
+      }
+      raf.current = requestAnimationFrame(tick);
+    };
+    raf.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf.current);
+  }, []);
+
+  const onDown = e => {
+    const s = state.current;
+    s.dragging = true; s.lastX = e.clientX; s.vel = 0; s.auto = false;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onMove = e => {
+    const s = state.current;
+    if (!s.dragging) return;
+    const dx = e.clientX - s.lastX;
+    s.lastX = e.clientX;
+    s.angle += dx * 0.55;
+    s.vel = dx * 0.55;
+  };
+  const onUp = e => {
+    const s = state.current;
+    if (!s.dragging) return;
+    s.dragging = false;
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (_) {}
+    window.setTimeout(() => { state.current.auto = true; }, 2200);
+  };
+
+  const base = game.cartridgeColor || "#9d9d9d";
+  const isGold = /^#?[cC]9|d4af|gold/i.test(base) || base.toLowerCase() === "#c9a227";
+  const front = `linear-gradient(168deg, ${shade(base, 26)} 0%, ${base} 38%, ${shade(base, -24)} 100%)`;
+  const side = `linear-gradient(90deg, ${shade(base, -46)} 0%, ${shade(base, -14)} 55%, ${shade(base, -50)} 100%)`;
+  const topFace = `linear-gradient(180deg, ${shade(base, 34)} 0%, ${shade(base, -6)} 100%)`;
+  const bandColor = pal(game, 1, "#d02b2b");
+
+  return (
+    <div>
+      <div
+        className="cart-stage"
+        onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+        role="img"
+        aria-label={`3D ${isGold ? "gold" : "grey"} NES cartridge for ${game.title}. Drag to rotate.`}
+      >
+        <div className="cart-body" ref={bodyRef}>
+          {/* back */}
+          <div className="cart-face cart-back" style={{ background: front, filter: "brightness(.82)" }}>
+            <div className="cart-bevel" />
+            <div className="cart-screw" style={{ left: 14, top: 16 }} />
+            <div className="cart-screw" style={{ right: 14, top: 16 }} />
+            <div className="cart-screw" style={{ left: 14, bottom: 26 }} />
+            <div className="cart-screw" style={{ right: 14, bottom: 26 }} />
+            <div style={{
+              position: "absolute", left: "16%", right: "16%", top: "38%", height: "22%",
+              border: "1px solid rgba(0,0,0,.24)", borderRadius: 3, opacity: .55,
+              background: "repeating-linear-gradient(180deg, rgba(0,0,0,.13) 0 1px, transparent 1px 7px)",
+            }} />
+          </div>
+          {/* sides */}
+          <div className="cart-face cart-left" style={{ background: side }} />
+          <div className="cart-face cart-right" style={{ background: side }} />
+          <div className="cart-face cart-top" style={{ background: topFace }}>
+            <div style={{ position: "absolute", inset: 0,
+              background: "repeating-linear-gradient(90deg, rgba(0,0,0,.16) 0 2px, rgba(255,255,255,.09) 2px 4px)" }} />
+          </div>
+          <div className="cart-face cart-bottom" style={{ background: `linear-gradient(180deg, ${shade(base, -40)} 0%, ${shade(base, -10)} 100%)` }}>
+            <div style={{ position: "absolute", left: "10%", right: "10%", top: "26%", bottom: "22%",
+              background: "linear-gradient(180deg,#2a2a2a,#111)", borderRadius: 2,
+              boxShadow: "inset 0 0 0 1px rgba(0,0,0,.6)" }} />
+          </div>
+          {/* front */}
+          <div className="cart-face cart-front" style={{ background: front }}>
+            <div className="cart-ridges" />
+            <div className="cart-label">
+              <div className="cart-label-band" style={{ background: `linear-gradient(90deg, ${bandColor} 0%, ${shade(bandColor, -40)} 100%)` }}>
+                <span style={{ fontFamily: "var(--font-mono)", fontSize: 6.5, letterSpacing: ".16em",
+                  color: "rgba(255,255,255,.94)", textTransform: "uppercase" }}>
+                  Nintendo Entertainment System
+                </span>
+              </div>
+              <div className="cart-label-title">{game.title}</div>
+              <div className="cart-label-foot">
+                <span>{game.releaseYear}</span>
+                <span>{game.genre}</span>
+              </div>
+            </div>
+            <div className="cart-notch" />
+            <div className="cart-bevel" />
+          </div>
+        </div>
+      </div>
+      <div className="text-center cart-hint mt-1">◄ drag to spin ►</div>
+    </div>
+  );
+}
+
+/* ================================================================
+   PLAY-TIME BARS
+   Both bars share one scale (the longest completionist time in the
+   whole library) so games are comparable to each other, not just
+   internally. Values are printed on the bars — no legend lookup.
+   ================================================================ */
+function TimeBars({ game, scaleMax }) {
+  const rows = [
+    { key: "main", label: "Main story", hours: game.mainStoryHours, cls: "bar-main", est: isEst(game, "mainStoryHours") },
+    { key: "comp", label: "Completionist", hours: game.completionistHours, cls: "bar-comp", est: isEst(game, "completionistHours") },
+  ];
+  return (
+    <div>
+      {rows.map((r, i) => (
+        <div key={r.key} className={i ? "mt-4" : ""}>
+          <div className="flex items-baseline justify-between mb-1">
+            <span className="meta-label" style={{ color: r.key === "main" ? "#f3c07c" : "#9fd6e0" }}>{r.label}</span>
+            <span className="text-sm font-semibold tabular-nums" style={{ color: "#e6e0d5" }}>
+              {r.est ? <span className="est">≈ </span> : null}{fmtHours(r.hours)}
+            </span>
+          </div>
+          <div className="bar-track relative">
+            <div className={"bar-fill " + r.cls}
+              style={{ width: Math.max(2, (r.hours / scaleMax) * 100) + "%", animationDelay: i * 130 + "ms" }} />
+            {[0.25, 0.5, 0.75].map(t => <div key={t} className="bar-ghost" style={{ left: t * 100 + "%" }} />)}
+          </div>
+        </div>
+      ))}
+      <div className="mt-2 est">Scale: 0 – {scaleMax} h, shared across the whole library</div>
+    </div>
+  );
+}
+
+function Difficulty({ level }) {
+  return (
+    <div className="flex items-center gap-1" role="img" aria-label={`Difficulty ${level} of 5`}>
+      {[1, 2, 3, 4, 5].map(n => <span key={n} className={"pip" + (n <= level ? " on" : "")} />)}
+    </div>
+  );
+}
+
+function Meta({ label, children }) {
+  return (
+    <div className="meta-cell">
+      <div className="meta-label">{label}</div>
+      <div className="meta-value">{children}</div>
+    </div>
+  );
+}
+
+/* ================================================================
+   DETAIL PANEL
+   ================================================================ */
+function Detail({ game, scaleMax, onClose, onPrev, onNext, position }) {
+  const closeRef = useRef(null);
+
+  useEffect(() => {
+    const onKey = e => {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowLeft") onPrev();
+      else if (e.key === "ArrowRight") onNext();
+    };
+    window.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    if (closeRef.current) closeRef.current.focus();
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [onClose, onPrev, onNext]);
+
+  const estFields = (game.uncertain || []).map(f => FIELD_LABELS[f] || f);
+
+  return (
+    <div className="overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="w-full max-w-6xl mx-auto px-4 py-6 sm:px-6 md:px-8">
+        <div className="panel relative" key={game.id} role="dialog" aria-modal="true" aria-label={game.title}>
+          <div className="panel-glow" />
+          <div className="relative p-5 sm:p-6 md:p-8">
+
+            {/* header */}
+            <div className="flex items-start justify-between gap-4 mb-6">
+              <div className="min-w-0">
+                <div className="eyebrow text-xs mb-2" style={{ color: "var(--amber)" }}>
+                  {game.franchise === "—" ? "STANDALONE" : game.franchise.toUpperCase()} · {game.releaseYear}
+                </div>
+                <h2 className="display-face text-3xl sm:text-5xl leading-none" style={{ color: "#f2ece1" }}>
+                  {game.title}
+                </h2>
+              </div>
+              <button ref={closeRef} className="close-btn shrink-0" onClick={onClose} aria-label="Close details">✕</button>
+            </div>
+            <div className="hairline mb-6" />
+
+            <div className="detail-layout">
+              {/* left: cartridge + palette */}
+              <div>
+                <Cartridge game={game} />
+                <div className="mt-6">
+                  <div className="meta-label mb-2">Cartridge</div>
+                  <div className="flex items-center gap-3">
+                    <span className="swatch" style={{ background: game.cartridgeColor }} />
+                    <span className="text-sm" style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)" }}>
+                      {game.cartridgeColor}
+                    </span>
+                  </div>
+                </div>
+                <div className="mt-6">
+                  <div className="meta-label mb-2">Box art palette</div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {game.boxArtPalette.map(c => <span key={c} className="swatch" style={{ background: c }} title={c} />)}
+                  </div>
+                  <div className="mt-3 text-sm leading-relaxed" style={{ color: "var(--text-dim)" }}>
+                    {game.boxArtStyle}
+                  </div>
+                </div>
+              </div>
+
+              {/* right: everything else */}
+              <div>
+                <div className="text-lg leading-relaxed mb-6" style={{ color: "#ddd6ca" }}>
+                  {game.notableFor}
+                </div>
+
+                <div className="mb-6">
+                  <div className="meta-label mb-3">Time to beat</div>
+                  <TimeBars game={game} scaleMax={scaleMax} />
+                </div>
+
+                <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))" }}>
+                  <Meta label="Developer">
+                    {isEst(game, "developer") ? <span className="est">≈ </span> : null}{game.developer}
+                  </Meta>
+                  <Meta label="Publisher">
+                    {isEst(game, "publisher") ? <span className="est">≈ </span> : null}{game.publisher}
+                  </Meta>
+                  <Meta label="NA release">
+                    {isEst(game, "releaseYear") ? <span className="est">≈ </span> : null}{game.releaseYear}
+                  </Meta>
+                  <Meta label="Genre">{game.genre}</Meta>
+                  <Meta label="Players">{game.players}</Meta>
+                  <Meta label="Difficulty">
+                    <div className="flex items-center gap-3">
+                      <Difficulty level={game.difficulty} />
+                      <span className="tabular-nums text-sm" style={{ color: "var(--text-dim)" }}>{game.difficulty}/5</span>
+                    </div>
+                  </Meta>
+                  <Meta label="Sales">
+                    {game.salesMillions == null
+                      ? <span style={{ color: "var(--text-faint)" }}>Not reliably documented</span>
+                      : <span className="tabular-nums">
+                          {isEst(game, "salesMillions") ? <span className="est">≈ </span> : null}
+                          {game.salesMillions} M
+                        </span>}
+                  </Meta>
+                  <Meta label="Completion delta">
+                    <span className="tabular-nums">
+                      +{fmtHours(Math.round((game.completionistHours - game.mainStoryHours) * 10) / 10)}
+                    </span>
+                  </Meta>
+                </div>
+
+                {estFields.length > 0 && (
+                  <div className="mt-6 p-3 rounded-lg text-xs leading-relaxed"
+                    style={{ background: "rgba(240,169,74,.07)", border: "1px solid rgba(240,169,74,.2)", color: "#d8c39c" }}>
+                    <strong style={{ color: "var(--amber)" }}>≈ Flagged as uncertain:</strong>{" "}
+                    {estFields.join(", ")}. Treated as a best estimate rather than a verified figure.
+                  </div>
+                )}
+                <div className="mt-3 est leading-relaxed">
+                  Play times are community-average style approximations for every title.
+                </div>
+              </div>
+            </div>
+
+            {/* footer nav */}
+            <div className="hairline mt-8 mb-4" />
+            <div className="flex items-center justify-between gap-3">
+              <button className="nav-btn" onClick={onPrev}>◄ Prev</button>
+              <span className="est">{position}</span>
+              <button className="nav-btn" onClick={onNext}>Next ►</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ================================================================
+   APP
+   ================================================================ */
+const SORTS = {
+  "year-asc":   { label: "Year — oldest first",       fn: (a, b) => a.releaseYear - b.releaseYear || a.title.localeCompare(b.title) },
+  "year-desc":  { label: "Year — newest first",       fn: (a, b) => b.releaseYear - a.releaseYear || a.title.localeCompare(b.title) },
+  "title-asc":  { label: "Title — A to Z",            fn: (a, b) => a.title.localeCompare(b.title) },
+  "title-desc": { label: "Title — Z to A",            fn: (a, b) => b.title.localeCompare(a.title) },
+  "comp-asc":   { label: "Completion — shortest",     fn: (a, b) => a.completionistHours - b.completionistHours },
+  "comp-desc":  { label: "Completion — longest",      fn: (a, b) => b.completionistHours - a.completionistHours },
+  "main-desc":  { label: "Main story — longest",      fn: (a, b) => b.mainStoryHours - a.mainStoryHours },
+};
+
+const PAGE = 60; // render window — keeps ~700 entries from mounting at once
+
+function App() {
+  const [query, setQuery] = useState("");
+  const [franchise, setFranchise] = useState("all");
+  const [genre, setGenre] = useState("all");
+  const [sort, setSort] = useState("year-asc");
+  const [openId, setOpenId] = useState(null);
+  const [limit, setLimit] = useState(PAGE);
+
+  const isCoarse = useMemo(
+    () => typeof window !== "undefined" && window.matchMedia
+      ? window.matchMedia("(hover: none), (pointer: coarse)").matches : false, []);
+  const registerNode = useParallax(!isCoarse);
+
+  /* every control option is derived from GAMES — add titles, get filters */
+  const franchises = useMemo(() => {
+    const m = new Map();
+    GAMES.forEach(g => m.set(g.franchise, (m.get(g.franchise) || 0) + 1));
+    return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, []);
+  const genres = useMemo(() => {
+    const m = new Map();
+    GAMES.forEach(g => m.set(g.genre, (m.get(g.genre) || 0) + 1));
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, []);
+  const scaleMax = useMemo(
+    () => Math.ceil(Math.max(...GAMES.map(g => g.completionistHours)) / 5) * 5, []);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const out = GAMES.filter(g => {
+      if (franchise !== "all" && g.franchise !== franchise) return false;
+      if (genre !== "all" && g.genre !== genre) return false;
+      if (!q) return true;
+      return (g.title + " " + g.developer + " " + g.publisher + " " + g.franchise)
+        .toLowerCase().includes(q);
+    });
+    return out.sort(SORTS[sort].fn);
+  }, [query, franchise, genre, sort]);
+
+  useEffect(() => { setLimit(PAGE); }, [query, franchise, genre, sort]);
+
+  const shown = visible.slice(0, limit);
+  const openIndex = visible.findIndex(g => g.id === openId);
+  const openGame = openIndex >= 0 ? visible[openIndex] : null;
+
+  const step = dir => {
+    if (openIndex < 0 || visible.length === 0) return;
+    const next = (openIndex + dir + visible.length) % visible.length;
+    setOpenId(visible[next].id);
+  };
+
+  const reset = () => { setQuery(""); setFranchise("all"); setGenre("all"); setSort("year-asc"); };
+  const filtered = query || franchise !== "all" || genre !== "all";
+
+  return (
+    <div className="shelf-room">
+      <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 md:px-8 pb-24">
+
+        {/* ---- masthead ---- */}
+        <header className="pt-8 pb-6 text-center">
+          <div className="eyebrow text-xs mb-3" style={{ color: "var(--amber-deep)" }}>
+            NORTH AMERICAN LICENSED CATALOGUE
+          </div>
+          <h1 className="wordmark text-5xl sm:text-5xl md:text-6xl">NES Library</h1>
+          <div className="hairline mt-4 mb-4" style={{ maxWidth: 420, marginLeft: "auto", marginRight: "auto" }} />
+          <p className="text-sm mx-auto max-w-xl leading-relaxed" style={{ color: "var(--text-dim)" }}>
+            A lit shelf of grey plastic. Every box, seal and cartridge below is drawn in CSS —
+            no images, no fonts, no network. Demo shelf of {GAMES.length}; built to hold ~700.
+          </p>
+        </header>
+
+        {/* ---- controls ---- */}
+        <div className="control-bar rounded-xl p-4 mb-6">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1" style={{ minWidth: 210 }}>
+              <input
+                className="field w-full px-4 py-2 text-sm"
+                style={{ paddingLeft: 34 }}
+                type="text"
+                value={query}
+                placeholder="Search title, developer, publisher…"
+                onChange={e => setQuery(e.target.value)}
+                aria-label="Search games"
+              />
+              <span className="absolute pointer-events-none" style={{ left: 12, top: "50%", transform: "translateY(-50%)", color: "var(--text-faint)", fontSize: 13 }}>⌕</span>
+            </div>
+
+            <select className="field px-3 py-2 text-sm" style={{ flex: "1 1 140px", minWidth: 0 }} value={franchise}
+              onChange={e => setFranchise(e.target.value)} aria-label="Filter by franchise">
+              <option value="all">All franchises ({GAMES.length})</option>
+              {franchises.map(([f, n]) => <option key={f} value={f}>{f} ({n})</option>)}
+            </select>
+
+            <select className="field px-3 py-2 text-sm" style={{ flex: "1 1 130px", minWidth: 0 }} value={genre}
+              onChange={e => setGenre(e.target.value)} aria-label="Filter by genre">
+              <option value="all">All genres</option>
+              {genres.map(([g, n]) => <option key={g} value={g}>{g} ({n})</option>)}
+            </select>
+
+            <select className="field px-3 py-2 text-sm" style={{ flex: "1 1 168px", minWidth: 0 }} value={sort}
+              onChange={e => setSort(e.target.value)} aria-label="Sort games">
+              {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+            </select>
+
+            <div className="count-pill rounded-full px-3 py-2 text-xs whitespace-nowrap tabular-nums">
+              {visible.length} / {GAMES.length} SHOWING
+            </div>
+
+            {filtered && (
+              <button className="chip px-3 py-2 text-xs cursor-pointer transition" onClick={reset}
+                onMouseOver={e => (e.currentTarget.style.color = "var(--text)")}
+                onMouseOut={e => (e.currentTarget.style.color = "var(--text-dim)")}>
+                Clear ✕
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* ---- shelf ---- */}
+        {visible.length === 0 ? (
+          <div className="text-center py-16">
+            <div className="display-face text-3xl mb-3" style={{ color: "var(--text-faint)" }}>Empty shelf</div>
+            <p className="text-sm" style={{ color: "var(--text-dim)" }}>
+              Nothing matches those filters. <button className="cursor-pointer" style={{ color: "var(--amber)", textDecoration: "underline" }} onClick={reset}>Reset</button>
+            </p>
+          </div>
+        ) : (
+          <div className="game-grid">
+            {shown.map((g, i) => (
+              <GameBox key={g.id} game={g} index={i} onOpen={x => setOpenId(x.id)} registerNode={registerNode} />
+            ))}
+          </div>
+        )}
+
+        {visible.length > limit && (
+          <div className="text-center mt-8">
+            <button className="nav-btn" onClick={() => setLimit(l => l + PAGE)}>
+              Load {Math.min(PAGE, visible.length - limit)} more ▾
+            </button>
+          </div>
+        )}
+
+        <footer className="mt-8 pt-6 text-center" style={{ borderTop: "1px solid rgba(255,255,255,.06)" }}>
+          <p className="est leading-relaxed">
+            Covers are procedural interpretations keyed off each entry's palette and style note — not reproductions.
+            Figures marked ≈ are estimates. Play times are approximations throughout.
+          </p>
+        </footer>
+      </div>
+
+      {openGame && (
+        <Detail
+          game={openGame}
+          scaleMax={scaleMax}
+          onClose={() => setOpenId(null)}
+          onPrev={() => step(-1)}
+          onNext={() => step(1)}
+          position={`${openIndex + 1} of ${visible.length}`}
+        />
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
