@@ -91,6 +91,13 @@ async function instrument(page) {
 
   const railCount = await page.locator('.console-chip').count();
   const names = await page.locator('.console-chip .chip-name').allInnerTexts();
+  /* Declared catalogue sizes, straight from data/counts.js — the shelf assertions
+     compare against these rather than a hardcoded number, so growing a catalogue
+     does not require editing the test. */
+  const counts = await page.evaluate(() => window.NL.counts);
+  const ids = await page.evaluate(() => window.NL.platforms.map(p => p.id));
+  const PAGE_WINDOW = 60;
+  const declaredTotal = Object.values(counts).reduce((a, b) => a + b, 0);
   console.log(`\nConsole rail: ${railCount - 1} platforms + Everything\n`);
   await page.screenshot({ path: path.join(OUT, '01-default-shelf.png') });
 
@@ -101,6 +108,8 @@ async function instrument(page) {
     await page.waitForTimeout(600);
 
     const cards = await page.locator('.box-stage').count();
+    const declared = counts[ids[i - 1]];
+    const expected = Math.min(declared, PAGE_WINDOW);
     await page.mouse.move(20, 20);                 // clear any hover state
     await page.locator('.box-stage').first().click();
     await page.waitForTimeout(1000);
@@ -109,7 +118,7 @@ async function instrument(page) {
     const isCart = (await page.locator('.cart-body').count()) > 0;
     const label = await page.locator('.media-stage').getAttribute('aria-label');
 
-    check(`${name}: 10 packages`, cards === 10, `got ${cards}`);
+    check(`${name}: renders ${expected} of ${declared} declared`, cards === expected, `got ${cards}`);
     check(`${name}: one media object`, isDisc !== isCart, `disc=${isDisc} cart=${isCart}`);
     check(`${name}: media is labelled`, !!label && /drag to rotate/i.test(label), label);
 
@@ -146,8 +155,9 @@ async function instrument(page) {
   console.log('\nControls');
   await page.locator('.console-chip').first().click();          // Everything
   await page.waitForTimeout(600);
-  const allCount = parseInt((await page.locator('.count-pill').innerText()).split('/')[1], 10);
-  check('Everything pools every platform', allCount === (railCount - 1) * 10, `pill total ${allCount}`);
+  const allCount = parseInt((await page.locator('.count-pill').innerText()).split('/')[1].replace(/[^\d]/g, ''), 10);
+  check('Everything pools every platform', allCount === declaredTotal,
+    `pill total ${allCount}, declared ${declaredTotal}`);
 
   await page.fill('input[aria-label="Search games"]', 'metroid');
   await page.waitForTimeout(400);
@@ -183,6 +193,15 @@ async function instrument(page) {
   await page.selectOption('select[aria-label="Sort games"]', 'platform');
   await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(OUT, '03-everything.png') });
+
+  /* paging: only meaningful once something exceeds the render window */
+  if (declaredTotal > PAGE_WINDOW) {
+    const before = await page.locator('.box-stage').count();
+    await page.getByText(/Load \d+ more/).click();
+    await page.waitForTimeout(600);
+    const after = await page.locator('.box-stage').count();
+    check('load-more pages in additional titles', after > before, `${before} -> ${after}`);
+  }
   await page.close();
 
   // ----------------------------------------------------------------- mobile

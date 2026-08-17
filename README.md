@@ -10,13 +10,14 @@ Fourteen platforms, ten demo titles each, in one self-contained HTML file.
 | | |
 |---|---|
 | **Platforms** | NES · Game Boy · SNES · Virtual Boy · N64 · Game Boy Color · Game Boy Advance · GameCube · Nintendo DS · Wii · Nintendo 3DS · Wii U · Switch · Switch 2 |
-| **Titles** | 140 (10 per platform) |
+| **Titles** | 187 and climbing — the NES catalogue is being filled out toward its full ~677 licensed North American releases; the other thirteen platforms are still at ten demo titles each |
 | **Dependencies** | React 18 + Babel standalone, from cdnjs. Nothing else. |
-| **Assets** | None. Zero images, zero fonts, zero data files. |
+| **Assets** | None. Zero images, zero fonts. |
 
 ## Running it
 
-Open `index.html` in a browser. That is the whole build step.
+Open `index.html` in a browser. That is still the whole build step — no bundler, no
+install, no server required.
 
 The three cdnjs `<script>` tags are the only network requests the page makes. Serve it
 from anywhere — `python3 -m http.server`, GitHub Pages, a file:// URL, a USB stick.
@@ -24,11 +25,23 @@ from anywhere — `python3 -m http.server`, GitHub Pages, a file:// URL, a USB s
 ## What is in here
 
 ```
-index.html                 the library — 14 platforms, 140 titles, one file
-archive/nes-library.html   the original NES-only demo this grew out of
-docs/DATA-MODEL.md         field contracts and how to extend the catalogue
-scripts/verify.js          Playwright harness: walks every shelf, checks every renderer
+index.html                    the renderer — every platform, every component
+data/platforms.js             the 14 console specs
+data/counts.js                title counts, so the rail renders before any catalogue loads
+data/games/<platform>.js      one catalogue per console, loaded on demand
+archive/nes-library.html      the original NES-only demo this grew out of
+docs/DATA-MODEL.md            field contracts and how to extend the catalogue
+scripts/build-catalogue.js    rebuilds data/games/nes.js from harvest + curated sources
+scripts/curated/nes.js        hand-authored entries, which win over harvested ones
+scripts/harvest/*.tsv         raw source rows, committed so entries are auditable
+scripts/verify.js             Playwright harness: walks every shelf, checks every renderer
 ```
+
+The catalogues are `.js` files assigning into `window.NL` rather than `.json` fetched
+at runtime. That is deliberate: `<script>` tags work over `file://` URLs and `fetch()`
+does not, so splitting the data out did not cost the ability to just double-click the
+page. Each console's catalogue loads the first time its shelf is opened, so the NES list
+costs nothing until somebody asks for it.
 
 ## Design
 
@@ -67,13 +80,24 @@ spin, with momentum on release.
 
 ## Data honesty
 
-Release years are North American. Play times are community-average style approximations
-for every title and are labelled as such.
+Release years are North American. Play times, where present, are community-average style
+approximations and are labelled as such.
+
+**Most of the catalogue has no play time, no difficulty rating, no sales figure and no
+write-up, and says so.** Community timing data covers a fraction of the NES library and
+sales are documented for a few dozen titles. Rather than fill those in with plausible
+numbers, the fields are `null` and the detail panel states plainly that the data does
+not exist. A library where four hundred entries admit they don't know is a reference; one
+where all six hundred carry invented figures is a liability.
 
 Anything shakier than that baseline is listed in the entry's `uncertain` array, rendered
-with a `≈` marker and footnoted in the detail panel. Sales figures that are not reliably
-documented are `null` rather than invented — Mario Bros. and Wrecking Crew have no
-trustworthy North American number, so they carry none.
+with a `≈` marker and footnoted in the detail panel. Genres inferred from a title rather
+than known are flagged this way, so an inferred "Sports" is visibly weaker than a stated
+one.
+
+Where an entry came from is auditable: harvested source rows are committed under
+`scripts/harvest/` and the build script that joins them is in the repo, so any generated
+field can be traced back to the row it came from.
 
 Switch and Switch 2 sales are Nintendo's own reported figures through the quarter ending
 June 2026. They move every quarter and are all flagged as point-in-time.
@@ -87,9 +111,19 @@ hidden — only the bar is bounded.
 ## Extending it
 
 Everything downstream — the console rail, both filter menus, the sort options, the
-play-time scales, every rendered package and media object — is derived from two arrays.
-Adding a game is appending an object. Adding a console is appending an object.
-No renderer changes either way.
+play-time scales, every rendered package and media object — is derived from the data
+files. Adding a game is appending an object to `data/games/<platform>.js` and bumping
+`data/counts.js`. Adding a console is an entry in `data/platforms.js` plus a new
+catalogue file. No renderer changes either way.
+
+For the NES specifically, don't hand-edit `data/games/nes.js` — it is generated:
+
+```bash
+node scripts/build-catalogue.js
+```
+
+Harvested rows live in `scripts/harvest/nes-*.tsv`, hand-authored entries in
+`scripts/curated/nes.js`, and curated always wins on a title collision.
 
 See [`docs/DATA-MODEL.md`](docs/DATA-MODEL.md) for the field contracts.
 
@@ -112,8 +146,12 @@ Screenshots land in `scripts/out/`.
   palette and a style note. Real scans are copyrighted by Nintendo and the respective
   publishers; the data model has room for them (see `docs/DATA-MODEL.md`) but none ship
   here.
-- **Ten titles per platform.** The architecture holds the full catalogue; the data does
-  not yet.
+- **The catalogue is partial.** The NES list is being filled in letter by letter against
+  a source; the other thirteen platforms are still at ten demo titles each. The
+  architecture holds the full catalogue, the data does not yet.
+- **The source is good, not perfect.** Harvested developer and publisher attributions
+  occasionally disagree with other references. Curated entries and spot-checks correct
+  what they catch; the rest carries whatever the source said.
 - **Switch 2 is thin.** The platform launched in June 2025 and its library is still
   filling out. Several entries carry heavy `uncertain` flags.
 

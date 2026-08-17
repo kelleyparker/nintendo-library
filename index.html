@@ -571,6 +571,17 @@ select.field option{ background:#15151a; color:var(--text); }
 .fade-up{ animation:fadeUp .5s cubic-bezier(.2,.8,.3,1) both; }
 @keyframes fadeUp{ from{ opacity:0; transform:translateY(16px) } to{ opacity:1; transform:none } }
 .est{ color:var(--text-faint); font-family:var(--font-mono); font-size:10px; letter-spacing:.06em; }
+.no-data{
+  font-size:.85rem; line-height:1.6; color:var(--text-faint);
+  border-left:2px solid rgba(255,255,255,.12); padding:.15rem 0 .15rem .85rem;
+}
+.shelf-spinner{
+  width:34px; height:34px; border-radius:50%;
+  border:2px solid rgba(255,255,255,.1);
+  border-top-color:var(--accent);
+  animation:spin .8s linear infinite;
+}
+@keyframes spin{ to{ transform:rotate(360deg) } }
 .gen-divider{
   display:flex; align-items:center; gap:.9rem; margin:.25rem 0 1.4rem;
   font-family:var(--font-mono); font-size:10px; letter-spacing:.24em;
@@ -589,1183 +600,53 @@ select.field option{ background:#15151a; color:var(--text); }
 <div id="root"></div>
 <div class="grain"></div>
 
+<!-- platform specs + title counts: small, needed before first paint -->
+<script src="data/platforms.js"></script>
+<script src="data/counts.js"></script>
+
 <script type="text/babel" data-presets="react-classic">
 const { useState, useMemo, useRef, useEffect, useCallback } = React;
 
 /* ================================================================
-   PLATFORMS
+   DATA LOADING
    ----------------------------------------------------------------
-   One entry per Nintendo platform. Everything visual is read from
-   here — the accent that tints the room, the package geometry the
-   grid renders, and the 3D media object the detail panel builds.
-   Adding a platform is adding an object; no renderer changes.
+   Platform specs and per-console title counts ship eagerly — they are
+   small, and the console rail needs the counts to render. Each
+   console's catalogue lives in its own file under data/games/ and is
+   injected the first time that shelf is opened, so the full NES
+   catalogue costs nothing until somebody asks for it.
 
-   pkg.style   'cardboard' (printed box) | 'keepcase' (plastic case)
-   pkg.ratio   width / height of the front face
-   pkg.depth   spine thickness in px at grid scale
-   pkg.header  the chrome strip across the top of the cover
-   media.kind  'cart' | 'card' | 'disc'
+   Those files are .js assigning into window.NL rather than .json
+   fetched with fetch(), deliberately: <script> tags work over
+   file:// URLs and fetch() does not, so the page still opens by
+   double-clicking it with no server.
+
+   Adding titles means editing data/games/<platform>.js and bumping
+   data/counts.js. Adding a console means an entry in
+   data/platforms.js plus a new catalogue file. No renderer changes
+   either way. Field contracts are in docs/DATA-MODEL.md.
    ================================================================ */
-const PLATFORMS = [
-  { id:"nes", name:"Nintendo Entertainment System", short:"NES", family:"home", gen:3,
-    releaseYear:1985, accent:"#D02B2B", caseColor:"#111114",
-    pkg:{ style:"cardboard", ratio:0.714, depth:27,
-          header:{ bg:"#000000", fg:"#efe9dd", accent:"#d02b2b", text:"NINTENDO ENTERTAINMENT SYSTEM" } },
-    media:{ kind:"cart", w:214, h:196, d:28, ridge:0.23, label:{t:0.29,b:0.16,x:0.08},
-            notch:true, screws:true, titleSize:12 },
-    note:"Grey plastic, front-loading, and the machine that restarted the console business in North America." },
-
-  { id:"gb", name:"Game Boy", short:"Game Boy", family:"handheld", gen:4,
-    releaseYear:1989, accent:"#8FA43F", caseColor:"#1b2014",
-    pkg:{ style:"cardboard", ratio:0.86, depth:20,
-          header:{ bg:"#2b2f22", fg:"#cfd8b0", accent:"#8FA43F", text:"GAME BOY" } },
-    media:{ kind:"cart", w:152, h:178, d:20, ridge:0.10, label:{t:0.14,b:0.20,x:0.09},
-            clip:"polygon(0 0, 82% 0, 100% 13%, 100% 100%, 0 100%)", screws:true, titleSize:10 },
-    note:"Four shades of green, ten hours on four AAs, and a pack-in of Tetris that sold it to everyone." },
-
-  { id:"snes", name:"Super Nintendo Entertainment System", short:"SNES", family:"home", gen:4,
-    releaseYear:1991, accent:"#8B6FD4", caseColor:"#141118",
-    pkg:{ style:"cardboard", ratio:0.72, depth:27,
-          header:{ bg:"#000000", fg:"#e6e2f5", accent:"#8B6FD4", text:"SUPER NINTENDO ENTERTAINMENT SYSTEM" } },
-    media:{ kind:"cart", w:188, h:212, d:28, ridge:0.16, label:{t:0.24,b:0.12,x:0.08},
-            clip:"polygon(7% 0, 93% 0, 100% 8%, 100% 100%, 0 100%, 0 8%)", screws:true, titleSize:11 },
-    note:"Mode 7, a purple-grey shell, and a library that still reads as the 16-bit high-water mark." },
-
-  { id:"vb", name:"Virtual Boy", short:"Virtual Boy", family:"handheld", gen:5,
-    releaseYear:1995, accent:"#E4322B", caseColor:"#1a0808",
-    pkg:{ style:"cardboard", ratio:0.78, depth:24,
-          header:{ bg:"#1a0505", fg:"#ffb4ac", accent:"#E4322B", text:"VIRTUAL BOY" } },
-    media:{ kind:"cart", w:176, h:164, d:24, ridge:0.18, label:{t:0.24,b:0.14,x:0.09},
-            screws:true, titleSize:11 },
-    note:"Red-on-black stereoscopy on a table stand. Twenty-two games worldwide and gone inside a year." },
-
-  { id:"n64", name:"Nintendo 64", short:"N64", family:"home", gen:5,
-    releaseYear:1996, accent:"#3B82D6", caseColor:"#101318",
-    pkg:{ style:"cardboard", ratio:0.72, depth:26,
-          header:{ bg:"#000000", fg:"#dfe8f2", accent:"#3B82D6", text:"NINTENDO 64" } },
-    media:{ kind:"cart", w:186, h:216, d:26, ridge:0.14, label:{t:0.28,b:0.09,x:0.08},
-            grip:true, screws:true, titleSize:11 },
-    note:"Analogue stick, four controller ports, and cartridges in a disc era — instant loads, tiny storage." },
-
-  { id:"gbc", name:"Game Boy Color", short:"GB Color", family:"handheld", gen:5,
-    releaseYear:1998, accent:"#9B5FD6", caseColor:"#170f2a",
-    pkg:{ style:"cardboard", ratio:0.86, depth:20,
-          header:{ bg:"#1a1030", fg:"#d9c9f5", accent:"#9B5FD6", text:"GAME BOY COLOR" } },
-    media:{ kind:"cart", w:152, h:178, d:20, ridge:0.10, label:{t:0.14,b:0.20,x:0.09},
-            clip:"polygon(0 0, 82% 0, 100% 13%, 100% 100%, 0 100%)", translucent:true, screws:true, titleSize:10 },
-    note:"Backwards compatible, colour at last, and a run of clear-plastic cartridges people still collect." },
-
-  { id:"gba", name:"Game Boy Advance", short:"GB Advance", family:"handheld", gen:6,
-    releaseYear:2001, accent:"#6A5AE0", caseColor:"#141238",
-    pkg:{ style:"cardboard", ratio:0.86, depth:18,
-          header:{ bg:"#16123a", fg:"#cfd0f5", accent:"#6A5AE0", text:"GAME BOY ADVANCE" } },
-    media:{ kind:"cart", w:178, h:136, d:16, ridge:0.09, label:{t:0.12,b:0.16,x:0.08},
-            clip:"polygon(0 0, 86% 0, 100% 15%, 100% 100%, 0 100%)", screws:true, titleSize:10 },
-    note:"A 32-bit handheld shaped like a controller, running a decade of 16-bit-style craft." },
-
-  { id:"gc", name:"Nintendo GameCube", short:"GameCube", family:"home", gen:6,
-    releaseYear:2001, accent:"#7B5FC4", caseColor:"#17131f",
-    pkg:{ style:"keepcase", ratio:0.70, depth:13,
-          header:{ bg:"#2a2140", fg:"#d6cdf0", accent:"#7B5FC4", text:"NINTENDO GAMECUBE" } },
-    media:{ kind:"disc", diameter:178, hub:60, hole:22, thickness:7 },
-    note:"A purple lunchbox with a handle, running 8cm mini-DVDs that held about 1.5 GB each." },
-
-  { id:"ds", name:"Nintendo DS", short:"Nintendo DS", family:"handheld", gen:7,
-    releaseYear:2004, accent:"#4AA3DF", caseColor:"#e8ebee",
-    pkg:{ style:"keepcase", ratio:0.91, depth:12,
-          header:{ bg:"#f0f2f4", fg:"#23272b", accent:"#4AA3DF", text:"NINTENDO DS" } },
-    media:{ kind:"card", w:166, h:146, d:8, label:{t:0.14,b:0.16,x:0.09},
-            clip:"polygon(0 0, 84% 0, 100% 14%, 100% 100%, 0 100%)", titleSize:10 },
-    note:"Two screens, one of them a touchscreen, and the best-selling handheld ever built." },
-
-  { id:"wii", name:"Wii", short:"Wii", family:"home", gen:7,
-    releaseYear:2006, accent:"#4FB3E8", caseColor:"#e8ecef",
-    pkg:{ style:"keepcase", ratio:0.707, depth:15,
-          header:{ bg:"#eef2f5", fg:"#2a2f36", accent:"#4FB3E8", text:"Wii" } },
-    media:{ kind:"disc", diameter:244, hub:68, hole:26, thickness:8 },
-    note:"Motion control in a white slab, sold to people who had never bought a console before." },
-
-  { id:"3ds", name:"Nintendo 3DS", short:"Nintendo 3DS", family:"handheld", gen:8,
-    releaseYear:2011, accent:"#C8102E", caseColor:"#e6e9ec",
-    pkg:{ style:"keepcase", ratio:0.91, depth:12,
-          header:{ bg:"#d8d9dc", fg:"#b0121f", accent:"#C8102E", text:"NINTENDO 3DS" } },
-    media:{ kind:"card", w:166, h:146, d:8, label:{t:0.14,b:0.16,x:0.09},
-            clip:"polygon(0 0, 84% 0, 100% 14%, 100% 100%, 0 100%)", tab:true, titleSize:10 },
-    note:"Glasses-free stereoscopic 3D, a slider to turn it down, and a decade-long library underneath." },
-
-  { id:"wiiu", name:"Wii U", short:"Wii U", family:"home", gen:8,
-    releaseYear:2012, accent:"#00A0E9", caseColor:"#eceff2",
-    pkg:{ style:"keepcase", ratio:0.707, depth:15,
-          header:{ bg:"#f2f5f7", fg:"#1f4d63", accent:"#00A0E9", text:"Wii U" } },
-    media:{ kind:"disc", diameter:244, hub:68, hole:26, thickness:8 },
-    note:"A tablet controller nobody could explain in a shop window, wrapped around a genuinely good library." },
-
-  { id:"switch", name:"Nintendo Switch", short:"Switch", family:"home", gen:9,
-    releaseYear:2017, accent:"#E4000F", caseColor:"#c8121e",
-    pkg:{ style:"keepcase", ratio:0.62, depth:11,
-          header:{ bg:"#e4000f", fg:"#ffffff", accent:"#E4000F", text:"NINTENDO SWITCH" } },
-    media:{ kind:"card", w:126, h:150, d:6, label:{t:0.13,b:0.15,x:0.09},
-            clip:"polygon(0 0, 80% 0, 100% 16%, 100% 100%, 0 100%)", titleSize:9 },
-    note:"Home console and handheld in one dock, which turned out to be the thing everyone wanted." },
-
-  { id:"switch2", name:"Nintendo Switch 2", short:"Switch 2", family:"home", gen:10,
-    releaseYear:2025, accent:"#2BC4E0", caseColor:"#b01420",
-    pkg:{ style:"keepcase", ratio:0.62, depth:11,
-          header:{ bg:"#101418", fg:"#35c9e8", accent:"#2BC4E0", text:"NINTENDO SWITCH 2" } },
-    media:{ kind:"card", w:126, h:150, d:6, label:{t:0.13,b:0.15,x:0.09},
-            clip:"polygon(0 0, 80% 0, 100% 16%, 100% 100%, 0 100%)", titleSize:9 },
-    note:"Bigger screen, mouse-capable Joy-Con, and backwards compatibility with the Switch library." },
-];
-
+const PLATFORMS = (window.NL && window.NL.platforms) || [];
 const PLATFORM_BY_ID = Object.fromEntries(PLATFORMS.map(p => [p.id, p]));
+const PLATFORM_ORDER = Object.fromEntries(PLATFORMS.map((p, i) => [p.id, i]));
+const COUNTS = (window.NL && window.NL.counts) || {};
+const TOTAL_TITLES = Object.values(COUNTS).reduce((a, b) => a + b, 0);
 
-/* ================================================================
-   THE GAMES
-   ----------------------------------------------------------------
-   One flat array, up to ten demo titles per platform. This is the
-   only place you add games — the console rail, both filter menus,
-   the sort options, the shared play-time scale and every rendered
-   package and media object are derived from these objects.
-
-   Field contract
-   --------------
-   id                  string   stable slug, React key
-   platform            string   must match a PLATFORMS id
-   title, franchise    string   franchise "—" for standalone titles
-   developer/publisher string
-   releaseYear         number   NORTH AMERICAN release
-   genre, players      string   both power filters / metadata
-   mainStoryHours      number   critical path
-   completionistHours  number   100% / everything
-   difficulty          1..5
-   cartridgeColor      hex      the physical media colour — cartridge
-                                plastic, card shell, or disc tint
-   boxArtPalette       hex[3-4] sampled from the real cover
-   boxArtStyle         string   human-readable AND keyword-matched by
-                                motifFor() to pick a cover composition
-   notableFor          string   one sentence
-   salesMillions       number|null
-   uncertain           string[] fields that are estimates, not firm
-                                figures. Rendered with ≈ and footnoted.
-
-   PLAY TIMES are community-average style approximations for every
-   title by nature; `uncertain` is reserved for facts shakier than
-   that baseline.
-   ================================================================ */
-const GAMES = [
-  /* ---------------------------------------------------------- NES */
-  { id:"nes-smb", platform:"nes", title:"Super Mario Bros.", franchise:"Mario",
-    developer:"Nintendo R&D4", publisher:"Nintendo", releaseYear:1985, genre:"Platformer",
-    players:"1–2 alternating", mainStoryHours:1.5, completionistHours:5, difficulty:3,
-    cartridgeColor:"#9d9d9d", boxArtPalette:["#5AA9E6","#E52521","#43B047","#F7D51D"],
-    boxArtStyle:"Bright blue sky over rolling green hills, Mario mid-jump, bold red logo",
-    notableFor:"The pack-in cartridge that taught a generation how to read a side-scrolling screen.",
-    salesMillions:40.24, uncertain:[] },
-  { id:"nes-smb2", platform:"nes", title:"Super Mario Bros. 2", franchise:"Mario",
-    developer:"Nintendo R&D4", publisher:"Nintendo", releaseYear:1988, genre:"Platformer",
-    players:"1 player", mainStoryHours:2.5, completionistHours:7, difficulty:3,
-    cartridgeColor:"#9d9d9d", boxArtPalette:["#E8452A","#F2C14E","#7FBF4D","#2B4C8C"],
-    boxArtStyle:"Sun-bleached desert horizon, four playable characters, warm orange sky",
-    notableFor:"A reskin of Doki Doki Panic for the West, which is why picking things up and throwing them became a Mario verb.",
-    salesMillions:7.46, uncertain:[] },
-  { id:"nes-smb3", platform:"nes", title:"Super Mario Bros. 3", franchise:"Mario",
-    developer:"Nintendo R&D4", publisher:"Nintendo", releaseYear:1990, genre:"Platformer",
-    players:"1–2 alternating", mainStoryHours:4, completionistHours:10, difficulty:3,
-    cartridgeColor:"#9d9d9d", boxArtPalette:["#0B0B0B","#E62E2E","#F5A623","#FFFFFF"],
-    boxArtStyle:"Black box background, raccoon Mario in flight, huge orange numeral three",
-    notableFor:"Introduced the world map, the suit-based power-up system, and a hype campaign that included a feature film.",
-    salesMillions:17.28, uncertain:[] },
-  { id:"nes-mariobros", platform:"nes", title:"Mario Bros.", franchise:"Mario",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:1986, genre:"Arcade Action",
-    players:"1–2 simultaneous", mainStoryHours:1, completionistHours:2.5, difficulty:3,
-    cartridgeColor:"#9d9d9d", boxArtPalette:["#1B4FA0","#E52521","#2FA84F","#F5D547"],
-    boxArtStyle:"Flat blue sewer backdrop, Mario and Luigi on green pipe platforms",
-    notableFor:"The arcade port that gave Luigi his first playable appearance and made Mario a plumber.",
-    salesMillions:null, uncertain:["salesMillions","developer"] },
-  { id:"nes-drmario", platform:"nes", title:"Dr. Mario", franchise:"Mario",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:1990, genre:"Puzzle",
-    players:"1–2 simultaneous", mainStoryHours:2, completionistHours:8, difficulty:3,
-    cartridgeColor:"#9d9d9d", boxArtPalette:["#F2EFE6","#E23B2E","#3B5FE2","#F2D024"],
-    boxArtStyle:"Clean white clinical field, tiled capsule and virus motif, Mario in a lab coat",
-    notableFor:"Nintendo's answer to Tetris, and the reason red, blue and yellow viruses are permanently lodged in the collective memory.",
-    salesMillions:2.2, uncertain:["salesMillions"] },
-  { id:"nes-wreckingcrew", platform:"nes", title:"Wrecking Crew", franchise:"Mario",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:1985, genre:"Action Puzzle",
-    players:"1–2 alternating", mainStoryHours:2, completionistHours:6, difficulty:3,
-    cartridgeColor:"#9d9d9d", boxArtPalette:["#0A0A0A","#E23B2E","#F5A623","#4A9BE8"],
-    boxArtStyle:"Launch-era black box, stark grid layout, hard-hat Mario with a hammer",
-    notableFor:"A launch black box title with a full level editor built in — one you could not save without a Famicom cassette recorder.",
-    salesMillions:null, uncertain:["salesMillions"] },
-  { id:"nes-mariostime", platform:"nes", title:"Mario's Time Machine", franchise:"Mario",
-    developer:"Radical Entertainment", publisher:"The Software Toolworks", releaseYear:1994, genre:"Educational",
-    players:"1 player", mainStoryHours:2, completionistHours:4, difficulty:2,
-    cartridgeColor:"#9d9d9d", boxArtPalette:["#2B1B5E","#E52521","#F5C518","#5AC8E8"],
-    boxArtStyle:"Deep purple void of swirling time-vortex starfield, Mario at a console",
-    notableFor:"One of the licensed Mario edutainment oddities — the NES build is a different, later port than the 1993 SNES and DOS versions.",
-    salesMillions:null, uncertain:["developer","publisher","releaseYear","mainStoryHours","completionistHours","salesMillions"] },
-  { id:"nes-zelda", platform:"nes", title:"The Legend of Zelda", franchise:"Zelda",
-    developer:"Nintendo R&D4", publisher:"Nintendo", releaseYear:1987, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:6.5, completionistHours:13, difficulty:4,
-    cartridgeColor:"#C9A227", boxArtPalette:["#0A0A0A","#D4AF37","#C0A062","#8B1A1A"],
-    boxArtStyle:"Gold foil emblem crest on black, sword and shield centred",
-    notableFor:"Shipped in a gold cartridge with battery-backed saves, and let you wander off in any direction from the first screen.",
-    salesMillions:6.51, uncertain:[] },
-  { id:"nes-zelda2", platform:"nes", title:"Zelda II: The Adventure of Link", franchise:"Zelda",
-    developer:"Nintendo R&D4", publisher:"Nintendo", releaseYear:1988, genre:"Action RPG",
-    players:"1 player", mainStoryHours:11, completionistHours:17, difficulty:5,
-    cartridgeColor:"#C9A227", boxArtPalette:["#0A0A0A","#D4AF37","#B8860B","#2E5E3A"],
-    boxArtStyle:"Gold foil emblem on black, Link in profile with raised blade",
-    notableFor:"The side-scrolling black sheep, with experience levels, towns, magic and a difficulty curve that ends careers.",
-    salesMillions:4.38, uncertain:[] },
-  { id:"nes-metroid", platform:"nes", title:"Metroid", franchise:"Metroid",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:1987, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:5.5, completionistHours:10, difficulty:4,
-    cartridgeColor:"#9d9d9d", boxArtPalette:["#12102A","#F26522","#7B4FBF","#E8E8F0"],
-    boxArtStyle:"Alien space cavern in dark violet, Samus armoured against a starfield",
-    notableFor:"Non-linear, password-driven, and hid the reveal that the armoured bounty hunter was a woman behind a speedrun.",
-    salesMillions:2.73, uncertain:[] },
-
-  /* ---------------------------------------------------------- GAME BOY */
-  { id:"gb-tetris", platform:"gb", title:"Tetris", franchise:"Tetris",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:1989, genre:"Puzzle",
-    players:"1–2 via link cable", mainStoryHours:2, completionistHours:15, difficulty:3,
-    cartridgeColor:"#9d9d9d", boxArtPalette:["#1B2A6B","#E23B2E","#F2D024","#E8E4D8"],
-    boxArtStyle:"Deep blue field with tiled falling block motif and onion domes",
-    notableFor:"Bundled with the hardware in the West, which is how a Soviet puzzle game became the best-selling thing on the platform.",
-    salesMillions:35, uncertain:["salesMillions"] },
-  { id:"gb-pokemon-rb", platform:"gb", title:"Pokémon Red and Blue", franchise:"Pokémon",
-    developer:"Game Freak", publisher:"Nintendo", releaseYear:1998, genre:"RPG",
-    players:"1–2 via link cable", mainStoryHours:26, completionistHours:60, difficulty:2,
-    cartridgeColor:"#B7302B", boxArtPalette:["#C8302B","#F2D024","#2B62B5","#E8E4D8"],
-    boxArtStyle:"Flat white field with a single large creature portrait, red logo band",
-    notableFor:"Two carts you had to trade between to finish one Pokédex — the design decision that built a playground economy.",
-    salesMillions:31.38, uncertain:[] },
-  { id:"gb-sml", platform:"gb", title:"Super Mario Land", franchise:"Mario",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:1989, genre:"Platformer",
-    players:"1 player", mainStoryHours:1.5, completionistHours:4, difficulty:3,
-    cartridgeColor:"#9d9d9d", boxArtPalette:["#4A9BE8","#E52521","#F5C518","#43B047"],
-    boxArtStyle:"Bright sky over a pyramid horizon, Mario in a small submarine",
-    notableFor:"Made without Miyamoto, with a different Mario, a different princess and a shoot-em-up level halfway through.",
-    salesMillions:18.14, uncertain:[] },
-  { id:"gb-sml2", platform:"gb", title:"Super Mario Land 2: 6 Golden Coins", franchise:"Mario",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:1992, genre:"Platformer",
-    players:"1 player", mainStoryHours:4, completionistHours:8, difficulty:2,
-    cartridgeColor:"#9d9d9d", boxArtPalette:["#F2D024","#E52521","#4A9BE8","#2B2B2B"],
-    boxArtStyle:"Gold coin emblem on dark ground, Mario centred, heavy yellow logo",
-    notableFor:"Introduced Wario as a villain, then handed him the series when Mario left.",
-    salesMillions:11.18, uncertain:[] },
-  { id:"gb-linksawakening", platform:"gb", title:"The Legend of Zelda: Link's Awakening", franchise:"Zelda",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:1993, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:12, completionistHours:20, difficulty:3,
-    cartridgeColor:"#9d9d9d", boxArtPalette:["#0F1A2E","#D4AF37","#3FA0C4","#E8E4D8"],
-    boxArtStyle:"Gold emblem crest over a night-blue island coastline",
-    notableFor:"Started as an after-hours side project and ended up the strangest, most personal Zelda in the series.",
-    salesMillions:3.83, uncertain:[] },
-  { id:"gb-metroid2", platform:"gb", title:"Metroid II: Return of Samus", franchise:"Metroid",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:1991, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:6, completionistHours:10, difficulty:3,
-    cartridgeColor:"#9d9d9d", boxArtPalette:["#14161C","#E8732B","#7A8C99","#D8DCE4"],
-    boxArtStyle:"Dark alien cavern with a lone armoured figure and a hovering creature",
-    notableFor:"A claustrophobic counter — the game literally tracks how many Metroids are left to kill.",
-    salesMillions:1.72, uncertain:[] },
-  { id:"gb-kirby", platform:"gb", title:"Kirby's Dream Land", franchise:"Kirby",
-    developer:"HAL Laboratory", publisher:"Nintendo", releaseYear:1992, genre:"Platformer",
-    players:"1 player", mainStoryHours:1, completionistHours:3, difficulty:1,
-    cartridgeColor:"#9d9d9d", boxArtPalette:["#F2A8C4","#E8E4D8","#4A9BE8","#F2D024"],
-    boxArtStyle:"Soft pastel sky over cloud horizon, round white character centred",
-    notableFor:"Designed to be finishable by anyone, which is why Kirby is white on this box — nobody outside Japan knew he was pink yet.",
-    salesMillions:5.13, uncertain:[] },
-  { id:"gb-dk94", platform:"gb", title:"Donkey Kong", franchise:"Donkey Kong",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:1994, genre:"Action Puzzle",
-    players:"1 player", mainStoryHours:6, completionistHours:12, difficulty:3,
-    cartridgeColor:"#9d9d9d", boxArtPalette:["#1B1B1B","#E52521","#F5A623","#4A9BE8"],
-    boxArtStyle:"Black box grid layout with girder scaffold and a red barrel motif",
-    notableFor:"Opens as a faithful port of the 1981 arcade game, then keeps going for another ninety-seven levels.",
-    salesMillions:null, uncertain:["salesMillions"] },
-  { id:"gb-warioland", platform:"gb", title:"Wario Land: Super Mario Land 3", franchise:"Wario",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:1994, genre:"Platformer",
-    players:"1 player", mainStoryHours:6, completionistHours:12, difficulty:2,
-    cartridgeColor:"#9d9d9d", boxArtPalette:["#F2C518","#8B2FA0","#E52521","#2B2B2B"],
-    boxArtStyle:"Bold yellow field with a large character portrait and purple accents",
-    notableFor:"Swapped Mario's agility for Wario's shoulder-barge, and made the goal money rather than rescue.",
-    salesMillions:5.19, uncertain:[] },
-  { id:"gb-pokemon-y", platform:"gb", title:"Pokémon Yellow", franchise:"Pokémon",
-    developer:"Game Freak", publisher:"Nintendo", releaseYear:1999, genre:"RPG",
-    players:"1–2 via link cable", mainStoryHours:28, completionistHours:60, difficulty:2,
-    cartridgeColor:"#E0C22B", boxArtPalette:["#F2D024","#E8E4D8","#E23B2E","#3B5FE2"],
-    boxArtStyle:"Flat white field with a single yellow creature portrait, bright logo band",
-    notableFor:"The anime tie-in edition, with a Pikachu that follows you around and refuses to get in the ball.",
-    salesMillions:14.64, uncertain:[] },
-
-  /* ---------------------------------------------------------- SNES */
-  { id:"snes-smw", platform:"snes", title:"Super Mario World", franchise:"Mario",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:1991, genre:"Platformer",
-    players:"1–2 alternating", mainStoryHours:10, completionistHours:22, difficulty:3,
-    cartridgeColor:"#B3AFA4", boxArtPalette:["#3B87D6","#E8342A","#43B047","#F5C518"],
-    boxArtStyle:"Bright sky over green Dinosaur Land hills, Mario riding Yoshi, thick red logo",
-    notableFor:"Launch pack-in, ninety-six exits, and the debut of a dinosaur who ate the rest of the franchise.",
-    salesMillions:20.61, uncertain:[] },
-  { id:"snes-alttp", platform:"snes", title:"The Legend of Zelda: A Link to the Past", franchise:"Zelda",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:1992, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:15, completionistHours:25, difficulty:3,
-    cartridgeColor:"#B3AFA4", boxArtPalette:["#101A2E","#D4AF37","#2E6E4A","#C4342A"],
-    boxArtStyle:"Gold emblem crest on deep blue, sword raised, ornate border",
-    notableFor:"Set the template every 2D Zelda since has worked from, and folded the whole map over onto a dark twin.",
-    salesMillions:4.61, uncertain:[] },
-  { id:"snes-supermetroid", platform:"snes", title:"Super Metroid", franchise:"Metroid",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:1994, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:8, completionistHours:13, difficulty:3,
-    cartridgeColor:"#B3AFA4", boxArtPalette:["#0E1024","#E8732B","#6B4FBF","#C8CEDE"],
-    boxArtStyle:"Alien space cavern, armoured figure lit from below, cold violet gloom",
-    notableFor:"Teaches its entire vocabulary without a word of tutorial, and is still the reference for the genre it named.",
-    salesMillions:1.42, uncertain:[] },
-  { id:"snes-mariokart", platform:"snes", title:"Super Mario Kart", franchise:"Mario Kart",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:1992, genre:"Racing",
-    players:"1–2 simultaneous", mainStoryHours:5, completionistHours:20, difficulty:3,
-    cartridgeColor:"#B3AFA4", boxArtPalette:["#E8342A","#F5C518","#3B87D6","#43B047"],
-    boxArtStyle:"Bright checkered horizon with eight character portraits in a fan layout",
-    notableFor:"Invented the kart racer by accident while the team was really just showing off Mode 7.",
-    salesMillions:8.76, uncertain:[] },
-  { id:"snes-dkc", platform:"snes", title:"Donkey Kong Country", franchise:"Donkey Kong",
-    developer:"Rare", publisher:"Nintendo", releaseYear:1994, genre:"Platformer",
-    players:"1–2 alternating", mainStoryHours:6, completionistHours:12, difficulty:3,
-    cartridgeColor:"#B3AFA4", boxArtPalette:["#12200E","#C4842B","#3FA34D","#F2D024"],
-    boxArtStyle:"Dark jungle canopy with a pre-rendered ape portrait and a gold tie",
-    notableFor:"Pre-rendered 3D models squeezed onto a 16-bit cart, which made a 1994 console look like next-generation hardware.",
-    salesMillions:9.3, uncertain:[] },
-  { id:"snes-starfox", platform:"snes", title:"Star Fox", franchise:"Star Fox",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:1993, genre:"Rail Shooter",
-    players:"1 player", mainStoryHours:2.5, completionistHours:6, difficulty:3,
-    cartridgeColor:"#B3AFA4", boxArtPalette:["#0A0E24","#3B87D6","#E8342A","#C8CEDE"],
-    boxArtStyle:"Deep space starfield with polygonal craft banking through cosmic void",
-    notableFor:"Shipped with a Super FX chip inside the cartridge because the console could not do polygons on its own.",
-    salesMillions:4, uncertain:["salesMillions"] },
-  { id:"snes-fzero", platform:"snes", title:"F-Zero", franchise:"F-Zero",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:1991, genre:"Racing",
-    players:"1 player", mainStoryHours:2, completionistHours:8, difficulty:4,
-    cartridgeColor:"#B3AFA4", boxArtPalette:["#101428","#2BC4E0","#E8342A","#F5C518"],
-    boxArtStyle:"Neon-lit futuristic circuit at night, low craft streaking past cyan light trails",
-    notableFor:"A launch title built to sell Mode 7, and still one of the fastest-feeling racers on any Nintendo platform.",
-    salesMillions:1.53, uncertain:["salesMillions"] },
-  { id:"snes-mariorpg", platform:"snes", title:"Super Mario RPG: Legend of the Seven Stars", franchise:"Mario",
-    developer:"Square", publisher:"Nintendo", releaseYear:1996, genre:"RPG",
-    players:"1 player", mainStoryHours:22, completionistHours:33, difficulty:2,
-    cartridgeColor:"#B3AFA4", boxArtPalette:["#2B2F7A","#F5C518","#E8342A","#E8E4D8"],
-    boxArtStyle:"Isometric pre-rendered scene with a large gold star motif over deep blue",
-    notableFor:"Square and Nintendo in the same room, timed-hit battles, and a villain made of swords.",
-    salesMillions:1.47, uncertain:[] },
-  { id:"snes-earthbound", platform:"snes", title:"EarthBound", franchise:"Mother",
-    developer:"Ape / HAL Laboratory", publisher:"Nintendo", releaseYear:1995, genre:"RPG",
-    players:"1 player", mainStoryHours:25, completionistHours:35, difficulty:3,
-    cartridgeColor:"#B3AFA4", boxArtPalette:["#E8342A","#F5C518","#3B87D6","#1B1B1B"],
-    boxArtStyle:"Flat suburban horizon in bright pop colours with a large title band",
-    notableFor:"Sold in a huge box with a scratch-and-sniff guide, flopped in North America, and became a cult text anyway.",
-    salesMillions:null, uncertain:["salesMillions"] },
-  { id:"snes-chronotrigger", platform:"snes", title:"Chrono Trigger", franchise:"Chrono",
-    developer:"Square", publisher:"Square Soft", releaseYear:1995, genre:"RPG",
-    players:"1 player", mainStoryHours:21, completionistHours:40, difficulty:2,
-    cartridgeColor:"#B3AFA4", boxArtPalette:["#1A1240","#2BC4E0","#E8A02B","#E8E4D8"],
-    boxArtStyle:"Deep indigo time-vortex starfield with a bright gate and a lone swordsman",
-    notableFor:"Thirteen endings, no random encounters, and a dream-team credit list that never reassembled quite the same way.",
-    salesMillions:2.65, uncertain:[] },
-
-  /* ---------------------------------------------------------- VIRTUAL BOY */
-  { id:"vb-mariostennis", platform:"vb", title:"Mario's Tennis", franchise:"Mario",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:1995, genre:"Sports",
-    players:"1 player", mainStoryHours:1, completionistHours:3, difficulty:2,
-    cartridgeColor:"#1C1C1C", boxArtPalette:["#0A0000","#E4322B","#FF6B60","#8A1410"],
-    boxArtStyle:"Pure black field with red wireframe court receding into depth",
-    notableFor:"The North American pack-in, and the clearest demonstration of why depth actually helped in one specific genre.",
-    salesMillions:null, uncertain:["salesMillions"] },
-  { id:"vb-warioland", platform:"vb", title:"Virtual Boy Wario Land", franchise:"Wario",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:1995, genre:"Platformer",
-    players:"1 player", mainStoryHours:3, completionistHours:6, difficulty:3,
-    cartridgeColor:"#1C1C1C", boxArtPalette:["#0A0000","#E4322B","#FF8A80","#5A0C08"],
-    boxArtStyle:"Black ground with layered red parallax platforms and a bold character portrait",
-    notableFor:"Widely held to be the one genuinely great Virtual Boy game, using the twin planes as actual level design.",
-    salesMillions:null, uncertain:["salesMillions"] },
-  { id:"vb-teleroboxer", platform:"vb", title:"Teleroboxer", franchise:"—",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:1995, genre:"Fighting",
-    players:"1 player", mainStoryHours:2, completionistHours:4, difficulty:3,
-    cartridgeColor:"#1C1C1C", boxArtPalette:["#0A0000","#E4322B","#FF6B60","#3A0805"],
-    boxArtStyle:"Black void with a red mech portrait facing the viewer head-on",
-    notableFor:"A launch title that is essentially Punch-Out!! in first person, which the stereoscopy suited better than most.",
-    salesMillions:null, uncertain:["salesMillions"] },
-  { id:"vb-redalarm", platform:"vb", title:"Red Alarm", franchise:"—",
-    developer:"T&E Soft", publisher:"Nintendo", releaseYear:1995, genre:"Rail Shooter",
-    players:"1 player", mainStoryHours:3, completionistHours:5, difficulty:4,
-    cartridgeColor:"#1C1C1C", boxArtPalette:["#0A0000","#E4322B","#FF6B60","#6A0F0B"],
-    boxArtStyle:"Black space with red wireframe craft and vector starfield",
-    notableFor:"Entirely wireframe, which was a stylistic choice as much as a hardware one, and murder on the eyes.",
-    salesMillions:null, uncertain:["salesMillions"] },
-  { id:"vb-galacticpinball", platform:"vb", title:"Galactic Pinball", franchise:"—",
-    developer:"Intelligent Systems", publisher:"Nintendo", releaseYear:1995, genre:"Pinball",
-    players:"1 player", mainStoryHours:2, completionistHours:6, difficulty:2,
-    cartridgeColor:"#1C1C1C", boxArtPalette:["#0A0000","#E4322B","#FF8A80","#4A0A07"],
-    boxArtStyle:"Black cosmic field with a red planet arc and starfield speckle",
-    notableFor:"A launch title whose long vertical tables were the one thing the Virtual Boy's tall red display was actually built for.",
-    salesMillions:null, uncertain:["salesMillions"] },
-  { id:"vb-marioclash", platform:"vb", title:"Mario Clash", franchise:"Mario",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:1995, genre:"Arcade Action",
-    players:"1 player", mainStoryHours:2, completionistHours:5, difficulty:3,
-    cartridgeColor:"#1C1C1C", boxArtPalette:["#0A0000","#E4322B","#FF6B60","#7A120E"],
-    boxArtStyle:"Black arena with red foreground and background platform planes",
-    notableFor:"A Mario Bros. remake that used depth as the core mechanic — you throw shells between two planes.",
-    salesMillions:null, uncertain:["salesMillions"] },
-  { id:"vb-panicbomber", platform:"vb", title:"Panic Bomber", franchise:"Bomberman",
-    developer:"Hudson Soft", publisher:"Nintendo", releaseYear:1995, genre:"Puzzle",
-    players:"1 player", mainStoryHours:2, completionistHours:5, difficulty:2,
-    cartridgeColor:"#1C1C1C", boxArtPalette:["#0A0000","#E4322B","#FF9A90","#5A0C08"],
-    boxArtStyle:"Black field with tiled red block motif falling in columns",
-    notableFor:"A falling-block puzzler ported to a machine whose entire selling point was depth it did not need.",
-    salesMillions:null, uncertain:["salesMillions"] },
-  { id:"vb-verticalforce", platform:"vb", title:"Vertical Force", franchise:"—",
-    developer:"Hudson Soft", publisher:"Nintendo", releaseYear:1995, genre:"Shoot 'em up",
-    players:"1 player", mainStoryHours:1.5, completionistHours:4, difficulty:3,
-    cartridgeColor:"#1C1C1C", boxArtPalette:["#0A0000","#E4322B","#FF6B60","#3A0805"],
-    boxArtStyle:"Black space column with red craft and layered starfield depth",
-    notableFor:"Let you switch between two vertical planes mid-fight, which is the most any shooter did with the hardware.",
-    salesMillions:null, uncertain:["salesMillions"] },
-  { id:"vb-golf", platform:"vb", title:"Golf", franchise:"—",
-    developer:"T&E Soft", publisher:"Nintendo", releaseYear:1995, genre:"Sports",
-    players:"1 player", mainStoryHours:3, completionistHours:8, difficulty:2,
-    cartridgeColor:"#1C1C1C", boxArtPalette:["#0A0000","#E4322B","#FF8A80","#4A0A07"],
-    boxArtStyle:"Black fairway horizon rendered in red gradient bands",
-    notableFor:"An eighteen-hole course where the depth effect genuinely helped you read distance — briefly the best argument for the machine.",
-    salesMillions:null, uncertain:["salesMillions"] },
-  { id:"vb-waterworld", platform:"vb", title:"Waterworld", franchise:"—",
-    developer:"Ocean Software", publisher:"Ocean Software", releaseYear:1995, genre:"Action",
-    players:"1 player", mainStoryHours:1.5, completionistHours:3, difficulty:3,
-    cartridgeColor:"#1C1C1C", boxArtPalette:["#0A0000","#E4322B","#FF6B60","#6A0F0B"],
-    boxArtStyle:"Black ocean horizon with red craft silhouettes circling",
-    notableFor:"The last licensed Virtual Boy release in North America, and a film tie-in on a dying platform.",
-    salesMillions:null, uncertain:["salesMillions"] },
-
-  /* ---------------------------------------------------------- N64 */
-  { id:"n64-sm64", platform:"n64", title:"Super Mario 64", franchise:"Mario",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:1996, genre:"3D Platformer",
-    players:"1 player", mainStoryHours:13, completionistHours:25, difficulty:3,
-    cartridgeColor:"#9a9a9a", boxArtPalette:["#3B87D6","#E8342A","#43B047","#F5C518"],
-    boxArtStyle:"Bright sky over green castle grounds with a large character portrait",
-    notableFor:"Worked out how a camera should follow a character in 3D, and everyone else spent a decade copying the answer.",
-    salesMillions:11.91, uncertain:[] },
-  { id:"n64-oot", platform:"n64", title:"The Legend of Zelda: Ocarina of Time", franchise:"Zelda",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:1998, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:26, completionistHours:42, difficulty:3,
-    cartridgeColor:"#9a9a9a", boxArtPalette:["#0E1526","#D4AF37","#2E6E4A","#C4342A"],
-    boxArtStyle:"Gold emblem crest on deep field, ornate border, sword and shield",
-    notableFor:"Z-targeting solved 3D combat, and the Collector's Edition shipped in a gold cartridge the standard release did not.",
-    salesMillions:7.6, uncertain:[] },
-  { id:"n64-goldeneye", platform:"n64", title:"GoldenEye 007", franchise:"James Bond",
-    developer:"Rare", publisher:"Nintendo", releaseYear:1997, genre:"First-Person Shooter",
-    players:"1–4 simultaneous", mainStoryHours:9, completionistHours:25, difficulty:3,
-    cartridgeColor:"#9a9a9a", boxArtPalette:["#14161C","#C4342A","#B8A34A","#8A9099"],
-    boxArtStyle:"Dark field with a single figure portrait and a gold accent band",
-    notableFor:"A film tie-in built by a team who had never made a shooter, which accidentally defined split-screen multiplayer.",
-    salesMillions:8.09, uncertain:[] },
-  { id:"n64-mk64", platform:"n64", title:"Mario Kart 64", franchise:"Mario Kart",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:1997, genre:"Racing",
-    players:"1–4 simultaneous", mainStoryHours:5, completionistHours:20, difficulty:3,
-    cartridgeColor:"#9a9a9a", boxArtPalette:["#E8342A","#F5C518","#3B87D6","#43B047"],
-    boxArtStyle:"Bright checkered track horizon with a fan of character portraits",
-    notableFor:"Four-player split screen with no extra hardware, which made the N64 the console you took to someone's house.",
-    salesMillions:9.87, uncertain:[] },
-  { id:"n64-mm", platform:"n64", title:"The Legend of Zelda: Majora's Mask", franchise:"Zelda",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2000, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:21, completionistHours:40, difficulty:4,
-    cartridgeColor:"#9a9a9a", boxArtPalette:["#1A1030","#8B2FA0","#D4AF37","#C4342A"],
-    boxArtStyle:"Dark violet field with a single ornate mask emblem centred",
-    notableFor:"Built in a year by reusing Ocarina's engine, and spent it on a three-day doom loop nothing else has matched.",
-    salesMillions:3.36, uncertain:[] },
-  { id:"n64-banjo", platform:"n64", title:"Banjo-Kazooie", franchise:"Banjo-Kazooie",
-    developer:"Rare", publisher:"Nintendo", releaseYear:1998, genre:"3D Platformer",
-    players:"1 player", mainStoryHours:15, completionistHours:25, difficulty:3,
-    cartridgeColor:"#9a9a9a", boxArtPalette:["#2E6E4A","#F5C518","#C4842B","#3B87D6"],
-    boxArtStyle:"Bright green hill horizon with a large paired character portrait",
-    notableFor:"Took Mario 64's grammar and buried it in jokes, collectibles and a genuinely excellent soundtrack.",
-    salesMillions:3.65, uncertain:[] },
-  { id:"n64-starfox64", platform:"n64", title:"Star Fox 64", franchise:"Star Fox",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:1997, genre:"Rail Shooter",
-    players:"1–4 simultaneous", mainStoryHours:3, completionistHours:10, difficulty:3,
-    cartridgeColor:"#9a9a9a", boxArtPalette:["#0A1024","#3B87D6","#E8342A","#C8CEDE"],
-    boxArtStyle:"Deep space starfield with banking craft and cosmic light bloom",
-    notableFor:"Shipped with the Rumble Pak in the box, which is how force feedback became standard on every console since.",
-    salesMillions:4, uncertain:["salesMillions"] },
-  { id:"n64-smash", platform:"n64", title:"Super Smash Bros.", franchise:"Super Smash Bros.",
-    developer:"HAL Laboratory", publisher:"Nintendo", releaseYear:1999, genre:"Fighting",
-    players:"1–4 simultaneous", mainStoryHours:3, completionistHours:20, difficulty:3,
-    cartridgeColor:"#9a9a9a", boxArtPalette:["#1B1B24","#E8342A","#F5C518","#3B87D6"],
-    boxArtStyle:"Dark field with a fan of character portraits and a bold emblem",
-    notableFor:"Started as an unlicensed prototype with grey placeholder fighters before anyone asked Nintendo for permission.",
-    salesMillions:5.55, uncertain:[] },
-  { id:"n64-perfectdark", platform:"n64", title:"Perfect Dark", franchise:"Perfect Dark",
-    developer:"Rare", publisher:"Rare", releaseYear:2000, genre:"First-Person Shooter",
-    players:"1–4 simultaneous", mainStoryHours:12, completionistHours:30, difficulty:4,
-    cartridgeColor:"#9a9a9a", boxArtPalette:["#0E1218","#2BC4E0","#C4342A","#8A9099"],
-    boxArtStyle:"Cold dark field with a single figure portrait lit in cyan",
-    notableFor:"Needed the Expansion Pak for most of its content, and pushed the cartridge format about as far as it could go.",
-    salesMillions:2.5, uncertain:["salesMillions"] },
-  { id:"n64-papermario", platform:"n64", title:"Paper Mario", franchise:"Mario",
-    developer:"Intelligent Systems", publisher:"Nintendo", releaseYear:2001, genre:"RPG",
-    players:"1 player", mainStoryHours:22, completionistHours:35, difficulty:2,
-    cartridgeColor:"#9a9a9a", boxArtPalette:["#F5C518","#E8342A","#3B87D6","#43B047"],
-    boxArtStyle:"Flat bright field with layered paper-cut character shapes",
-    notableFor:"Turned the flat-sprite limitation into an art direction, and kept Square's timed hits after Square left.",
-    salesMillions:1.37, uncertain:["salesMillions"] },
-
-  /* ---------------------------------------------------------- GAME BOY COLOR */
-  { id:"gbc-pokemon-gs", platform:"gbc", title:"Pokémon Gold and Silver", franchise:"Pokémon",
-    developer:"Game Freak", publisher:"Nintendo", releaseYear:2000, genre:"RPG",
-    players:"1–2 via link cable", mainStoryHours:32, completionistHours:80, difficulty:2,
-    cartridgeColor:"#C9A227", boxArtPalette:["#D4AF37","#C0C4CC","#E8342A","#1B1B1B"],
-    boxArtStyle:"Flat field with a single large creature portrait and a metallic logo band",
-    notableFor:"Fit a second entire region onto the cartridge as a post-game surprise, which nobody has really tried since.",
-    salesMillions:23.73, uncertain:[] },
-  { id:"gbc-oracle-seasons", platform:"gbc", title:"The Legend of Zelda: Oracle of Seasons", franchise:"Zelda",
-    developer:"Capcom / Flagship", publisher:"Nintendo", releaseYear:2001, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:15, completionistHours:25, difficulty:3,
-    cartridgeColor:"#C4432B", boxArtPalette:["#C4432B","#D4AF37","#2E6E4A","#1B1B1B"],
-    boxArtStyle:"Gold emblem crest over an autumn-red field with seasonal border",
-    notableFor:"Half of a linked pair — finish one, get a password, and the other game remembers what you did.",
-    salesMillions:3.99, uncertain:["salesMillions"] },
-  { id:"gbc-oracle-ages", platform:"gbc", title:"The Legend of Zelda: Oracle of Ages", franchise:"Zelda",
-    developer:"Capcom / Flagship", publisher:"Nintendo", releaseYear:2001, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:16, completionistHours:26, difficulty:3,
-    cartridgeColor:"#2E7EA0", boxArtPalette:["#2E7EA0","#D4AF37","#5AC8E8","#1B1B1B"],
-    boxArtStyle:"Gold emblem crest over a deep blue field with time-vortex border",
-    notableFor:"The puzzle-weighted twin to Seasons, developed by the Street Fighter II team on Nintendo's behalf.",
-    salesMillions:3.99, uncertain:["salesMillions"] },
-  { id:"gbc-pokemon-crystal", platform:"gbc", title:"Pokémon Crystal", franchise:"Pokémon",
-    developer:"Game Freak", publisher:"Nintendo", releaseYear:2001, genre:"RPG",
-    players:"1–2 via link cable", mainStoryHours:33, completionistHours:85, difficulty:2,
-    cartridgeColor:"#8FA8C4", boxArtPalette:["#8FA8C4","#2E7EA0","#E8E4D8","#1B1B1B"],
-    boxArtStyle:"Flat pale field with a single crystalline creature portrait",
-    notableFor:"First mainline Pokémon to let you play as a girl, and the first with animated battle sprites.",
-    salesMillions:6.39, uncertain:[] },
-  { id:"gbc-linksawakening-dx", platform:"gbc", title:"The Legend of Zelda: Link's Awakening DX", franchise:"Zelda",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:1998, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:12, completionistHours:20, difficulty:3,
-    cartridgeColor:"#1C1C1C", boxArtPalette:["#0F1A2E","#D4AF37","#3FA0C4","#E8E4D8"],
-    boxArtStyle:"Gold emblem crest over a night-blue island coastline, colour border",
-    notableFor:"A colourised re-release with a whole extra dungeon, and one of the first carts that played on both handhelds.",
-    salesMillions:2, uncertain:["salesMillions"] },
-  { id:"gbc-warioland2", platform:"gbc", title:"Wario Land II", franchise:"Wario",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:1998, genre:"Platformer",
-    players:"1 player", mainStoryHours:8, completionistHours:14, difficulty:2,
-    cartridgeColor:"#1C1C1C", boxArtPalette:["#F2C518","#8B2FA0","#E52521","#2B2B2B"],
-    boxArtStyle:"Bold yellow field with a large character portrait and purple accents",
-    notableFor:"Made Wario invincible, so every hazard became a puzzle about which deformity gets you through the wall.",
-    salesMillions:1.9, uncertain:["salesMillions"] },
-  { id:"gbc-smbdx", platform:"gbc", title:"Super Mario Bros. Deluxe", franchise:"Mario",
-    developer:"Nintendo R&D2", publisher:"Nintendo", releaseYear:1999, genre:"Platformer",
-    players:"1–2 via link cable", mainStoryHours:2, completionistHours:10, difficulty:3,
-    cartridgeColor:"#1C1C1C", boxArtPalette:["#5AA9E6","#E52521","#43B047","#F7D51D"],
-    boxArtStyle:"Bright blue sky over green hills, Mario mid-jump, colour logo band",
-    notableFor:"The 1985 game plus a map, a challenge mode and a scrolling trick to fit a wider screen onto a smaller one.",
-    salesMillions:4.31, uncertain:[] },
-  { id:"gbc-pokemon-tcg", platform:"gbc", title:"Pokémon Trading Card Game", franchise:"Pokémon",
-    developer:"Hudson Soft", publisher:"Nintendo", releaseYear:2000, genre:"Card Battler",
-    players:"1–2 via link cable", mainStoryHours:15, completionistHours:25, difficulty:2,
-    cartridgeColor:"#1C1C1C", boxArtPalette:["#E8342A","#F5C518","#3B87D6","#E8E4D8"],
-    boxArtStyle:"Flat bright field with tiled card motif and a bold logo band",
-    notableFor:"A tutorial for the physical card game that turned out to be better paced than most RPGs on the platform.",
-    salesMillions:null, uncertain:["salesMillions"] },
-  { id:"gbc-warioland3", platform:"gbc", title:"Wario Land 3", franchise:"Wario",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:2000, genre:"Platformer",
-    players:"1 player", mainStoryHours:12, completionistHours:20, difficulty:2,
-    cartridgeColor:"#1C1C1C", boxArtPalette:["#F2C518","#2E6E4A","#8B2FA0","#2B2B2B"],
-    boxArtStyle:"Bold yellow field with a large character portrait over a green world map",
-    notableFor:"A metroidvania hiding inside a Wario game, where every level has four treasures and reopens as you unlock verbs.",
-    salesMillions:2.3, uncertain:["salesMillions"] },
-  { id:"gbc-shantae", platform:"gbc", title:"Shantae", franchise:"Shantae",
-    developer:"WayForward", publisher:"Capcom", releaseYear:2002, genre:"Platformer",
-    players:"1 player", mainStoryHours:9, completionistHours:14, difficulty:3,
-    cartridgeColor:"#8B2FA0", boxArtPalette:["#8B2FA0","#F2A8C4","#2BC4E0","#F5C518"],
-    boxArtStyle:"Vivid purple desert horizon with a large character portrait and pink accents",
-    notableFor:"Released after the platform was already dead, sold almost nothing, and launched a series that outlived several consoles.",
-    salesMillions:null, uncertain:["salesMillions"] },
-
-  /* ---------------------------------------------------------- GAME BOY ADVANCE */
-  { id:"gba-pokemon-rs", platform:"gba", title:"Pokémon Ruby and Sapphire", franchise:"Pokémon",
-    developer:"Game Freak", publisher:"Nintendo", releaseYear:2003, genre:"RPG",
-    players:"1–4 via link cable", mainStoryHours:36, completionistHours:100, difficulty:2,
-    cartridgeColor:"#A8322B", boxArtPalette:["#C4342A","#2E7EA0","#F5C518","#E8E4D8"],
-    boxArtStyle:"Flat field with a single large creature portrait and a bold logo band",
-    notableFor:"Rebuilt the series from scratch on new hardware, which is why nothing from the first two generations transferred forward.",
-    salesMillions:16.22, uncertain:[] },
-  { id:"gba-metroidfusion", platform:"gba", title:"Metroid Fusion", franchise:"Metroid",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:2002, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:8, completionistHours:12, difficulty:3,
-    cartridgeColor:"#4A4A52", boxArtPalette:["#0E1218","#2BC4E0","#E8732B","#8A9099"],
-    boxArtStyle:"Cold dark station corridor with an armoured figure lit in cyan",
-    notableFor:"The most linear Metroid, and the only one that makes being hunted through your own map the whole point.",
-    salesMillions:1.6, uncertain:["salesMillions"] },
-  { id:"gba-zeromission", platform:"gba", title:"Metroid: Zero Mission", franchise:"Metroid",
-    developer:"Nintendo R&D1", publisher:"Nintendo", releaseYear:2004, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:6, completionistHours:10, difficulty:3,
-    cartridgeColor:"#4A4A52", boxArtPalette:["#14161C","#E8732B","#6B4FBF","#D8DCE4"],
-    boxArtStyle:"Alien cavern in violet gloom with an armoured figure lit from below",
-    notableFor:"A remake of the 1986 original that adds a whole stealth sequence after the point where the original ended.",
-    salesMillions:1, uncertain:["salesMillions"] },
-  { id:"gba-minishcap", platform:"gba", title:"The Legend of Zelda: The Minish Cap", franchise:"Zelda",
-    developer:"Capcom / Flagship", publisher:"Nintendo", releaseYear:2005, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:13, completionistHours:22, difficulty:2,
-    cartridgeColor:"#2E6E4A", boxArtPalette:["#2E6E4A","#D4AF37","#5AC8E8","#1B1B1B"],
-    boxArtStyle:"Gold emblem crest over a bright green field with ornate border",
-    notableFor:"Shrinking to insect scale turns every ordinary room into a dungeon, which is a better idea than it had any right to be.",
-    salesMillions:1.76, uncertain:["salesMillions"] },
-  { id:"gba-advancewars", platform:"gba", title:"Advance Wars", franchise:"Wars",
-    developer:"Intelligent Systems", publisher:"Nintendo", releaseYear:2001, genre:"Turn-Based Tactics",
-    players:"1–4 pass-and-play", mainStoryHours:25, completionistHours:45, difficulty:3,
-    cartridgeColor:"#4A4A52", boxArtPalette:["#E8342A","#2E7EA0","#F5C518","#43B047"],
-    boxArtStyle:"Flat bright field with tiled grid terrain and bold commander portraits",
-    notableFor:"Released in North America days before September 11th, which delayed its European launch by nearly a year.",
-    salesMillions:1, uncertain:["salesMillions"] },
-  { id:"gba-fireemblem", platform:"gba", title:"Fire Emblem", franchise:"Fire Emblem",
-    developer:"Intelligent Systems", publisher:"Nintendo", releaseYear:2003, genre:"Tactical RPG",
-    players:"1 player", mainStoryHours:32, completionistHours:60, difficulty:4,
-    cartridgeColor:"#4A4A52", boxArtPalette:["#1A1240","#C4342A","#D4AF37","#3B87D6"],
-    boxArtStyle:"Deep indigo field with an ornate crest and a lone swordsman portrait",
-    notableFor:"The first entry released outside Japan, greenlit because two of its characters had already shown up in Smash Bros.",
-    salesMillions:0.7, uncertain:["salesMillions"] },
-  { id:"gba-goldensun", platform:"gba", title:"Golden Sun", franchise:"Golden Sun",
-    developer:"Camelot Software Planning", publisher:"Nintendo", releaseYear:2001, genre:"RPG",
-    players:"1 player", mainStoryHours:27, completionistHours:40, difficulty:2,
-    cartridgeColor:"#4A4A52", boxArtPalette:["#F5C518","#2E7EA0","#C4342A","#1A1240"],
-    boxArtStyle:"Bright gold cosmic burst over a deep blue field with elemental glyphs",
-    notableFor:"Pushed the handheld visually harder than almost anything else in 2001, mostly to show off summon animations.",
-    salesMillions:1.05, uncertain:["salesMillions"] },
-  { id:"gba-supercircuit", platform:"gba", title:"Mario Kart: Super Circuit", franchise:"Mario Kart",
-    developer:"Intelligent Systems", publisher:"Nintendo", releaseYear:2001, genre:"Racing",
-    players:"1–4 via link cable", mainStoryHours:6, completionistHours:20, difficulty:3,
-    cartridgeColor:"#4A4A52", boxArtPalette:["#E8342A","#F5C518","#3B87D6","#43B047"],
-    boxArtStyle:"Bright checkered track horizon with a fan of character portraits",
-    notableFor:"Included every Super Mario Kart track as unlockable bonus content, which was an unusually generous move for 2001.",
-    salesMillions:5.91, uncertain:[] },
-  { id:"gba-ariaofsorrow", platform:"gba", title:"Castlevania: Aria of Sorrow", franchise:"Castlevania",
-    developer:"Konami", publisher:"Konami", releaseYear:2003, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:8, completionistHours:14, difficulty:3,
-    cartridgeColor:"#1C1C1C", boxArtPalette:["#1A1030","#8B2FA0","#D4AF37","#C4342A"],
-    boxArtStyle:"Gothic dark field with an ornate crest and a lone figure portrait",
-    notableFor:"Set in 2035, with a soul-stealing system that turns every enemy in the castle into a possible ability.",
-    salesMillions:null, uncertain:["salesMillions"] },
-  { id:"gba-frlg", platform:"gba", title:"Pokémon FireRed and LeafGreen", franchise:"Pokémon",
-    developer:"Game Freak", publisher:"Nintendo", releaseYear:2004, genre:"RPG",
-    players:"1–4 via link cable", mainStoryHours:33, completionistHours:90, difficulty:2,
-    cartridgeColor:"#C4342A", boxArtPalette:["#C4342A","#43B047","#F5C518","#E8E4D8"],
-    boxArtStyle:"Flat field with a single large creature portrait and a bright logo band",
-    notableFor:"Remade the 1996 originals specifically so the first generation could be brought forward into the new hardware.",
-    salesMillions:12, uncertain:["salesMillions"] },
-
-  /* ---------------------------------------------------------- GAMECUBE */
-  { id:"gc-melee", platform:"gc", title:"Super Smash Bros. Melee", franchise:"Super Smash Bros.",
-    developer:"HAL Laboratory", publisher:"Nintendo", releaseYear:2001, genre:"Fighting",
-    players:"1–4 simultaneous", mainStoryHours:6, completionistHours:40, difficulty:3,
-    cartridgeColor:"#C0C6CC", boxArtPalette:["#1B1B24","#E8342A","#F5C518","#3B87D6"],
-    boxArtStyle:"Dark field with a fan of character portraits and a bold emblem",
-    notableFor:"Built in thirteen months, and still running as a competitive tournament game more than two decades later.",
-    salesMillions:7.41, uncertain:[] },
-  { id:"gc-windwaker", platform:"gc", title:"The Legend of Zelda: The Wind Waker", franchise:"Zelda",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2003, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:26, completionistHours:45, difficulty:3,
-    cartridgeColor:"#C0C6CC", boxArtPalette:["#2E9BC4","#D4AF37","#43B047","#E8E4D8"],
-    boxArtStyle:"Bright ocean horizon under wide sky with a cel-shaded figure portrait",
-    notableFor:"The cel-shaded reveal caused a fan revolt in 2002, and is now the entry that aged best of its whole generation.",
-    salesMillions:4.6, uncertain:[] },
-  { id:"gc-metroidprime", platform:"gc", title:"Metroid Prime", franchise:"Metroid",
-    developer:"Retro Studios", publisher:"Nintendo", releaseYear:2002, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:15, completionistHours:22, difficulty:3,
-    cartridgeColor:"#C0C6CC", boxArtPalette:["#0E1218","#E8732B","#2BC4E0","#8A9099"],
-    boxArtStyle:"Alien cavern lit orange against cold dark rock, visor framing",
-    notableFor:"A first-person Metroid that treats the visor as a scanner rather than a gun sight, made by a studio Nintendo nearly shut down.",
-    salesMillions:2.84, uncertain:[] },
-  { id:"gc-sunshine", platform:"gc", title:"Super Mario Sunshine", franchise:"Mario",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2002, genre:"3D Platformer",
-    players:"1 player", mainStoryHours:17, completionistHours:30, difficulty:3,
-    cartridgeColor:"#C0C6CC", boxArtPalette:["#2E9BC4","#F5C518","#E8342A","#43B047"],
-    boxArtStyle:"Bright tropical sky over turquoise water with a large character portrait",
-    notableFor:"Strapped a water cannon to Mario and set the whole game on one island, which nothing in the series has repeated.",
-    salesMillions:6.31, uncertain:[] },
-  { id:"gc-luigismansion", platform:"gc", title:"Luigi's Mansion", franchise:"Mario",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2001, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:6, completionistHours:10, difficulty:2,
-    cartridgeColor:"#C0C6CC", boxArtPalette:["#1A1030","#43B047","#F5C518","#8B2FA0"],
-    boxArtStyle:"Dark haunted field with a green-lit figure portrait and violet gloom",
-    notableFor:"The GameCube launch title, and the first time Luigi carried a game instead of following one.",
-    salesMillions:3.33, uncertain:[] },
-  { id:"gc-doubledash", platform:"gc", title:"Mario Kart: Double Dash!!", franchise:"Mario Kart",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2003, genre:"Racing",
-    players:"1–4 simultaneous", mainStoryHours:6, completionistHours:25, difficulty:3,
-    cartridgeColor:"#C0C6CC", boxArtPalette:["#E8342A","#F5C518","#3B87D6","#43B047"],
-    boxArtStyle:"Bright checkered track horizon with paired character portraits",
-    notableFor:"Two drivers per kart, which remains the boldest structural change the series has ever made and never repeated.",
-    salesMillions:6.96, uncertain:[] },
-  { id:"gc-animalcrossing", platform:"gc", title:"Animal Crossing", franchise:"Animal Crossing",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2002, genre:"Life Simulation",
-    players:"1 player", mainStoryHours:45, completionistHours:150, difficulty:1,
-    cartridgeColor:"#C0C6CC", boxArtPalette:["#43B047","#5AC8E8","#F5C518","#E8A0B4"],
-    boxArtStyle:"Bright green village field under wide sky with rounded character portraits",
-    notableFor:"Ran on the console's internal clock, so missing a week meant coming back to weeds and grumpy neighbours.",
-    salesMillions:2.32, uncertain:["mainStoryHours","completionistHours"] },
-  { id:"gc-re4", platform:"gc", title:"Resident Evil 4", franchise:"Resident Evil",
-    developer:"Capcom Production Studio 4", publisher:"Capcom", releaseYear:2005, genre:"Survival Horror",
-    players:"1 player", mainStoryHours:16, completionistHours:30, difficulty:4,
-    cartridgeColor:"#C0C6CC", boxArtPalette:["#14161C","#C4342A","#8A7A5A","#E8732B"],
-    boxArtStyle:"Grim dark field with a lone armed figure portrait and warm rim light",
-    notableFor:"A GameCube exclusive on announcement, and the game that reset how third-person shooters frame the camera.",
-    salesMillions:1.6, uncertain:["salesMillions"] },
-  { id:"gc-pikmin", platform:"gc", title:"Pikmin", franchise:"Pikmin",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2001, genre:"Real-Time Strategy",
-    players:"1 player", mainStoryHours:8, completionistHours:14, difficulty:3,
-    cartridgeColor:"#C0C6CC", boxArtPalette:["#43B047","#E8342A","#F5C518","#2E7EA0"],
-    boxArtStyle:"Macro garden floor in vivid green with tiny massed figures and giant leaves",
-    notableFor:"Came out of Miyamoto's garden, and gives you exactly thirty in-game days before it ends whether you are ready or not.",
-    salesMillions:1.19, uncertain:[] },
-  { id:"gc-ttyd", platform:"gc", title:"Paper Mario: The Thousand-Year Door", franchise:"Mario",
-    developer:"Intelligent Systems", publisher:"Nintendo", releaseYear:2004, genre:"RPG",
-    players:"1 player", mainStoryHours:32, completionistHours:50, difficulty:2,
-    cartridgeColor:"#C0C6CC", boxArtPalette:["#C4342A","#F5C518","#2E7EA0","#E8E4D8"],
-    boxArtStyle:"Flat bright field with layered paper-cut shapes and an ornate door motif",
-    notableFor:"Staged every battle on an actual theatre stage with an audience that throws things — the series high point for most people.",
-    salesMillions:1.91, uncertain:["salesMillions"] },
-
-  /* ---------------------------------------------------------- NINTENDO DS */
-  { id:"ds-nsmb", platform:"ds", title:"New Super Mario Bros.", franchise:"Mario",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2006, genre:"Platformer",
-    players:"1–2 simultaneous", mainStoryHours:8, completionistHours:18, difficulty:2,
-    cartridgeColor:"#E8E8EC", boxArtPalette:["#5AA9E6","#E52521","#43B047","#F7D51D"],
-    boxArtStyle:"Bright blue sky over green hills with a large character portrait",
-    notableFor:"The first new 2D Mario in fifteen years, and the template for every New Super Mario Bros. that followed.",
-    salesMillions:30.8, uncertain:[] },
-  { id:"ds-nintendogs", platform:"ds", title:"Nintendogs", franchise:"Nintendogs",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2005, genre:"Pet Simulation",
-    players:"1 player", mainStoryHours:15, completionistHours:60, difficulty:1,
-    cartridgeColor:"#E8E8EC", boxArtPalette:["#E8E4D8","#C4842B","#5AC8E8","#F2A8C4"],
-    boxArtStyle:"Soft warm field with a single animal portrait and pastel accents",
-    notableFor:"Sold on the microphone and the touchscreen, and pulled in an audience that had never touched a console before.",
-    salesMillions:23.96, uncertain:[] },
-  { id:"ds-mkds", platform:"ds", title:"Mario Kart DS", franchise:"Mario Kart",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2005, genre:"Racing",
-    players:"1–8 local / online", mainStoryHours:6, completionistHours:30, difficulty:3,
-    cartridgeColor:"#E8E8EC", boxArtPalette:["#E8342A","#F5C518","#3B87D6","#43B047"],
-    boxArtStyle:"Bright checkered track horizon with a fan of character portraits",
-    notableFor:"Nintendo's first properly online console game, and the debut of retro cups pulling tracks from every past entry.",
-    salesMillions:23.6, uncertain:[] },
-  { id:"ds-pokemon-dp", platform:"ds", title:"Pokémon Diamond and Pearl", franchise:"Pokémon",
-    developer:"Game Freak", publisher:"Nintendo", releaseYear:2007, genre:"RPG",
-    players:"1–4 local / online", mainStoryHours:40, completionistHours:120, difficulty:2,
-    cartridgeColor:"#E8E8EC", boxArtPalette:["#3B87D6","#E8E4D8","#8B2FA0","#F5C518"],
-    boxArtStyle:"Flat field with a single large creature portrait and a metallic logo band",
-    notableFor:"Brought the series online for trading and battling, which finally solved the problem of needing a friend in the same room.",
-    salesMillions:17.67, uncertain:[] },
-  { id:"ds-brainage", platform:"ds", title:"Brain Age", franchise:"Brain Age",
-    developer:"Nintendo SPD", publisher:"Nintendo", releaseYear:2006, genre:"Puzzle",
-    players:"1 player", mainStoryHours:10, completionistHours:40, difficulty:1,
-    cartridgeColor:"#E8E8EC", boxArtPalette:["#E8E4D8","#3B87D6","#E8342A","#43B047"],
-    boxArtStyle:"Clean white clinical field with a tiled grid motif and a bold logo band",
-    notableFor:"Sold as brain training rather than a game, held sideways like a book, and moved nineteen million copies.",
-    salesMillions:19.01, uncertain:[] },
-  { id:"ds-pokemon-bw", platform:"ds", title:"Pokémon Black and White", franchise:"Pokémon",
-    developer:"Game Freak", publisher:"Nintendo", releaseYear:2011, genre:"RPG",
-    players:"1–4 local / online", mainStoryHours:36, completionistHours:110, difficulty:2,
-    cartridgeColor:"#E8E8EC", boxArtPalette:["#1B1B1B","#E8E4D8","#2BC4E0","#C4342A"],
-    boxArtStyle:"Stark high-contrast field with a single large creature portrait",
-    notableFor:"Only new creatures until the credits roll — the one time the series asked players to start completely over.",
-    salesMillions:15.64, uncertain:[] },
-  { id:"ds-phantomhourglass", platform:"ds", title:"The Legend of Zelda: Phantom Hourglass", franchise:"Zelda",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2007, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:14, completionistHours:22, difficulty:2,
-    cartridgeColor:"#E8E8EC", boxArtPalette:["#2E9BC4","#D4AF37","#43B047","#E8E4D8"],
-    boxArtStyle:"Bright ocean horizon under wide sky with a cel-shaded figure portrait",
-    notableFor:"Controlled entirely with the stylus, including a puzzle that requires physically closing the console.",
-    salesMillions:4.76, uncertain:[] },
-  { id:"ds-wildworld", platform:"ds", title:"Animal Crossing: Wild World", franchise:"Animal Crossing",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2005, genre:"Life Simulation",
-    players:"1–4 local / online", mainStoryHours:50, completionistHours:200, difficulty:1,
-    cartridgeColor:"#E8E8EC", boxArtPalette:["#43B047","#5AC8E8","#F5C518","#E8A0B4"],
-    boxArtStyle:"Bright green village field under wide sky with rounded character portraits",
-    notableFor:"Put the village in your pocket and online, so friends could visit each other's towns from anywhere.",
-    salesMillions:11.75, uncertain:["mainStoryHours","completionistHours"] },
-  { id:"ds-layton", platform:"ds", title:"Professor Layton and the Curious Village", franchise:"Professor Layton",
-    developer:"Level-5", publisher:"Nintendo", releaseYear:2008, genre:"Puzzle Adventure",
-    players:"1 player", mainStoryHours:15, completionistHours:25, difficulty:2,
-    cartridgeColor:"#E8E8EC", boxArtPalette:["#2E4A7A","#C4842B","#E8E4D8","#C4342A"],
-    boxArtStyle:"Storybook field in muted blue with an illustrated silhouette portrait",
-    notableFor:"A hand-animated adventure wrapped around a book of logic puzzles, which nobody expected to sell and it did.",
-    salesMillions:5, uncertain:["salesMillions"] },
-  { id:"ds-dawnofsorrow", platform:"ds", title:"Castlevania: Dawn of Sorrow", franchise:"Castlevania",
-    developer:"Konami", publisher:"Konami", releaseYear:2005, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:10, completionistHours:18, difficulty:3,
-    cartridgeColor:"#E8E8EC", boxArtPalette:["#1A1030","#8B2FA0","#D4AF37","#C4342A"],
-    boxArtStyle:"Gothic dark field with an ornate crest and a lone figure portrait",
-    notableFor:"Made you draw a glyph on the touchscreen to finish off bosses, which is either brilliant or infuriating depending on the day.",
-    salesMillions:null, uncertain:["salesMillions"] },
-
-  /* ---------------------------------------------------------- WII */
-  { id:"wii-wiisports", platform:"wii", title:"Wii Sports", franchise:"Wii Series",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2006, genre:"Sports",
-    players:"1–4 simultaneous", mainStoryHours:3, completionistHours:20, difficulty:1,
-    cartridgeColor:"#E8ECEF", boxArtPalette:["#E8ECEF","#4FB3E8","#43B047","#F5C518"],
-    boxArtStyle:"Clean white field with a simple figure silhouette and blue accents",
-    notableFor:"Packed in with the console in most territories, which is why it sits near the top of every all-time sales chart.",
-    salesMillions:82.9, uncertain:[] },
-  { id:"wii-galaxy", platform:"wii", title:"Super Mario Galaxy", franchise:"Mario",
-    developer:"Nintendo EAD Tokyo", publisher:"Nintendo", releaseYear:2007, genre:"3D Platformer",
-    players:"1–2 assisted", mainStoryHours:15, completionistHours:30, difficulty:3,
-    cartridgeColor:"#E8ECEF", boxArtPalette:["#0A1024","#3B87D6","#F5C518","#E8342A"],
-    boxArtStyle:"Deep space starfield with a bright planet arc and a leaping figure",
-    notableFor:"Rebuilt platforming around spherical gravity, backed by a live orchestra that Nintendo had never used before.",
-    salesMillions:12.8, uncertain:[] },
-  { id:"wii-mkwii", platform:"wii", title:"Mario Kart Wii", franchise:"Mario Kart",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2008, genre:"Racing",
-    players:"1–12 local / online", mainStoryHours:7, completionistHours:35, difficulty:3,
-    cartridgeColor:"#E8ECEF", boxArtPalette:["#E8342A","#F5C518","#3B87D6","#43B047"],
-    boxArtStyle:"Bright checkered track horizon with a fan of character portraits",
-    notableFor:"Shipped with a plastic wheel in the box, added bikes, and became the best-selling racing game ever made.",
-    salesMillions:37.38, uncertain:[] },
-  { id:"wii-nsmbwii", platform:"wii", title:"New Super Mario Bros. Wii", franchise:"Mario",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2009, genre:"Platformer",
-    players:"1–4 simultaneous", mainStoryHours:10, completionistHours:22, difficulty:3,
-    cartridgeColor:"#E8ECEF", boxArtPalette:["#5AA9E6","#E52521","#43B047","#F7D51D"],
-    boxArtStyle:"Bright blue sky over green hills with four character portraits",
-    notableFor:"Four-player simultaneous 2D Mario, which turns out to be equal parts co-operation and deliberate sabotage.",
-    salesMillions:30.32, uncertain:[] },
-  { id:"wii-twilightprincess", platform:"wii", title:"The Legend of Zelda: Twilight Princess", franchise:"Zelda",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2006, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:35, completionistHours:55, difficulty:3,
-    cartridgeColor:"#E8ECEF", boxArtPalette:["#14161C","#D4AF37","#2E6E4A","#8B2FA0"],
-    boxArtStyle:"Dark twilight field with a gold emblem crest and a lone figure portrait",
-    notableFor:"A Wii launch title mirrored left-to-right from the GameCube version so the sword ended up in the right hand.",
-    salesMillions:7.06, uncertain:[] },
-  { id:"wii-brawl", platform:"wii", title:"Super Smash Bros. Brawl", franchise:"Super Smash Bros.",
-    developer:"Sora Ltd. / Game Arts", publisher:"Nintendo", releaseYear:2008, genre:"Fighting",
-    players:"1–4 local / online", mainStoryHours:10, completionistHours:45, difficulty:3,
-    cartridgeColor:"#E8ECEF", boxArtPalette:["#1B1B24","#E8342A","#F5C518","#3B87D6"],
-    boxArtStyle:"Dark field with a fan of character portraits and a bold emblem",
-    notableFor:"Brought in Solid Snake and Sonic, and shipped a dual-layer disc that a lot of Wii lasers could not read.",
-    salesMillions:13.32, uncertain:[] },
-  { id:"wii-galaxy2", platform:"wii", title:"Super Mario Galaxy 2", franchise:"Mario",
-    developer:"Nintendo EAD Tokyo", publisher:"Nintendo", releaseYear:2010, genre:"3D Platformer",
-    players:"1–2 assisted", mainStoryHours:15, completionistHours:35, difficulty:3,
-    cartridgeColor:"#E8ECEF", boxArtPalette:["#0A1024","#43B047","#F5C518","#3B87D6"],
-    boxArtStyle:"Deep space starfield with a green dinosaur portrait and planet arcs",
-    notableFor:"Started as an expansion pack and ended up denser than the original, with Yoshi bolted on top.",
-    salesMillions:7.66, uncertain:[] },
-  { id:"wii-prime3", platform:"wii", title:"Metroid Prime 3: Corruption", franchise:"Metroid",
-    developer:"Retro Studios", publisher:"Nintendo", releaseYear:2007, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:14, completionistHours:22, difficulty:3,
-    cartridgeColor:"#E8ECEF", boxArtPalette:["#0E1218","#E8732B","#2BC4E0","#8A9099"],
-    boxArtStyle:"Cold dark space station with an armoured figure lit orange and cyan",
-    notableFor:"Pointer aiming that made a console shooter feel like a mouse, years before anyone else got it right.",
-    salesMillions:1.7, uncertain:["salesMillions"] },
-  { id:"wii-punchout", platform:"wii", title:"Punch-Out!!", franchise:"Punch-Out!!",
-    developer:"Next Level Games", publisher:"Nintendo", releaseYear:2009, genre:"Sports",
-    players:"1–2 simultaneous", mainStoryHours:6, completionistHours:15, difficulty:4,
-    cartridgeColor:"#E8ECEF", boxArtPalette:["#2E7EA0","#E8342A","#F5C518","#E8E4D8"],
-    boxArtStyle:"Bright ring-side field with bold character portraits and a heavy logo band",
-    notableFor:"A faithful revival of the NES pattern-memory boxing, right down to reusing the original's rhythm almost exactly.",
-    salesMillions:1.4, uncertain:["salesMillions"] },
-  { id:"wii-xenoblade", platform:"wii", title:"Xenoblade Chronicles", franchise:"Xeno",
-    developer:"Monolith Soft", publisher:"Nintendo", releaseYear:2012, genre:"RPG",
-    players:"1 player", mainStoryHours:65, completionistHours:130, difficulty:3,
-    cartridgeColor:"#E8ECEF", boxArtPalette:["#2E7EA0","#D4AF37","#43B047","#1A1240"],
-    boxArtStyle:"Vast sky over a titan-scale landscape with a lone swordsman silhouette",
-    notableFor:"Only reached North America after a fan letter-writing campaign, and then only through one retailer.",
-    salesMillions:1.7, uncertain:["salesMillions"] },
-
-  /* ---------------------------------------------------------- NINTENDO 3DS */
-  { id:"3ds-mk7", platform:"3ds", title:"Mario Kart 7", franchise:"Mario Kart",
-    developer:"Nintendo EAD / Retro Studios", publisher:"Nintendo", releaseYear:2011, genre:"Racing",
-    players:"1–8 local / online", mainStoryHours:6, completionistHours:30, difficulty:3,
-    cartridgeColor:"#E6E9EC", boxArtPalette:["#E8342A","#F5C518","#3B87D6","#43B047"],
-    boxArtStyle:"Bright checkered track horizon with a fan of character portraits",
-    notableFor:"Added gliders and underwater driving, and quietly became the handheld's best-selling game.",
-    salesMillions:18.99, uncertain:[] },
-  { id:"3ds-pokemon-xy", platform:"3ds", title:"Pokémon X and Y", franchise:"Pokémon",
-    developer:"Game Freak", publisher:"Nintendo", releaseYear:2013, genre:"RPG",
-    players:"1–4 local / online", mainStoryHours:32, completionistHours:100, difficulty:2,
-    cartridgeColor:"#E6E9EC", boxArtPalette:["#2E7EA0","#C4342A","#E8E4D8","#F5C518"],
-    boxArtStyle:"Flat field with a single large creature portrait and an angular logo band",
-    notableFor:"Moved the series to full 3D models and launched worldwide on the same day for the first time.",
-    salesMillions:16.6, uncertain:[] },
-  { id:"3ds-sm3dland", platform:"3ds", title:"Super Mario 3D Land", franchise:"Mario",
-    developer:"Nintendo EAD Tokyo", publisher:"Nintendo", releaseYear:2011, genre:"3D Platformer",
-    players:"1 player", mainStoryHours:8, completionistHours:20, difficulty:2,
-    cartridgeColor:"#E6E9EC", boxArtPalette:["#5AA9E6","#E52521","#43B047","#F7D51D"],
-    boxArtStyle:"Bright blue sky over green hills with a large character portrait",
-    notableFor:"The one game where the stereoscopic 3D genuinely helped — depth perception is load-bearing in several jumps.",
-    salesMillions:12.81, uncertain:[] },
-  { id:"3ds-newleaf", platform:"3ds", title:"Animal Crossing: New Leaf", franchise:"Animal Crossing",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2013, genre:"Life Simulation",
-    players:"1–4 local / online", mainStoryHours:60, completionistHours:250, difficulty:1,
-    cartridgeColor:"#E6E9EC", boxArtPalette:["#43B047","#5AC8E8","#F5C518","#E8A0B4"],
-    boxArtStyle:"Bright green village field under wide sky with rounded character portraits",
-    notableFor:"Made you the mayor, which meant the village finally bent to your plans instead of the other way round.",
-    salesMillions:13.04, uncertain:["mainStoryHours","completionistHours"] },
-  { id:"3ds-pokemon-sm", platform:"3ds", title:"Pokémon Sun and Moon", franchise:"Pokémon",
-    developer:"Game Freak", publisher:"Nintendo", releaseYear:2016, genre:"RPG",
-    players:"1–4 local / online", mainStoryHours:32, completionistHours:100, difficulty:2,
-    cartridgeColor:"#E6E9EC", boxArtPalette:["#F5C518","#2E4A7A","#E8732B","#E8E4D8"],
-    boxArtStyle:"Bright tropical sky over turquoise water with a large creature portrait",
-    notableFor:"Threw out gyms entirely for island trials, which is the biggest structural change the series has attempted.",
-    salesMillions:16.28, uncertain:[] },
-  { id:"3ds-albw", platform:"3ds", title:"The Legend of Zelda: A Link Between Worlds", franchise:"Zelda",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2013, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:15, completionistHours:26, difficulty:2,
-    cartridgeColor:"#E6E9EC", boxArtPalette:["#101A2E","#D4AF37","#8B2FA0","#C4342A"],
-    boxArtStyle:"Gold emblem crest on deep blue with an ornate border and wall-merge motif",
-    notableFor:"Let you rent every item from the start, which broke dungeon order open two years before Breath of the Wild did it in 3D.",
-    salesMillions:4.19, uncertain:[] },
-  { id:"3ds-awakening", platform:"3ds", title:"Fire Emblem Awakening", franchise:"Fire Emblem",
-    developer:"Intelligent Systems", publisher:"Nintendo", releaseYear:2013, genre:"Tactical RPG",
-    players:"1 player", mainStoryHours:40, completionistHours:90, difficulty:3,
-    cartridgeColor:"#E6E9EC", boxArtPalette:["#1A1240","#C4342A","#D4AF37","#3B87D6"],
-    boxArtStyle:"Deep indigo field with an ornate crest and paired swordsman portraits",
-    notableFor:"Built as the series' last game if it failed, added casual mode and marriage, and saved the franchise instead.",
-    salesMillions:2.4, uncertain:["salesMillions"] },
-  { id:"3ds-smash3ds", platform:"3ds", title:"Super Smash Bros. for Nintendo 3DS", franchise:"Super Smash Bros.",
-    developer:"Sora Ltd. / Bandai Namco", publisher:"Nintendo", releaseYear:2014, genre:"Fighting",
-    players:"1–4 local / online", mainStoryHours:8, completionistHours:40, difficulty:3,
-    cartridgeColor:"#E6E9EC", boxArtPalette:["#1B1B24","#E8342A","#F5C518","#3B87D6"],
-    boxArtStyle:"Dark field with a fan of character portraits and a bold emblem",
-    notableFor:"The first portable Smash, with outlined characters so you could still read the fight on a small screen.",
-    salesMillions:9.66, uncertain:[] },
-  { id:"3ds-darkmoon", platform:"3ds", title:"Luigi's Mansion: Dark Moon", franchise:"Mario",
-    developer:"Next Level Games", publisher:"Nintendo", releaseYear:2013, genre:"Action-Adventure",
-    players:"1–4 local / online", mainStoryHours:13, completionistHours:22, difficulty:2,
-    cartridgeColor:"#E6E9EC", boxArtPalette:["#1A1030","#43B047","#F5C518","#8B2FA0"],
-    boxArtStyle:"Dark haunted field with a green-lit figure portrait and violet gloom",
-    notableFor:"Twelve years after the original, and the sequel that convinced Nintendo the series was worth keeping.",
-    salesMillions:6.36, uncertain:[] },
-  { id:"3ds-oot3d", platform:"3ds", title:"The Legend of Zelda: Ocarina of Time 3D", franchise:"Zelda",
-    developer:"Grezzo / Nintendo EAD", publisher:"Nintendo", releaseYear:2011, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:26, completionistHours:42, difficulty:3,
-    cartridgeColor:"#E6E9EC", boxArtPalette:["#0E1526","#D4AF37","#2E6E4A","#C4342A"],
-    boxArtStyle:"Gold emblem crest on deep field with ornate border and sword motif",
-    notableFor:"Fixed the Water Temple's boot problem, which is arguably the single most appreciated change in any Nintendo remake.",
-    salesMillions:6.53, uncertain:[] },
-
-  /* ---------------------------------------------------------- WII U */
-  { id:"wiiu-3dworld", platform:"wiiu", title:"Super Mario 3D World", franchise:"Mario",
-    developer:"Nintendo EAD Tokyo", publisher:"Nintendo", releaseYear:2013, genre:"3D Platformer",
-    players:"1–4 simultaneous", mainStoryHours:12, completionistHours:28, difficulty:3,
-    cartridgeColor:"#ECEFF2", boxArtPalette:["#5AA9E6","#E52521","#F5C518","#43B047"],
-    boxArtStyle:"Bright blue sky over green hills with four character portraits and a cat motif",
-    notableFor:"Four-player 3D Mario with a cat suit, buried on a console almost nobody owned until the Switch port rescued it.",
-    salesMillions:5.87, uncertain:[] },
-  { id:"wiiu-mk8", platform:"wiiu", title:"Mario Kart 8", franchise:"Mario Kart",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2014, genre:"Racing",
-    players:"1–12 local / online", mainStoryHours:8, completionistHours:40, difficulty:3,
-    cartridgeColor:"#ECEFF2", boxArtPalette:["#E8342A","#F5C518","#3B87D6","#8B2FA0"],
-    boxArtStyle:"Bright checkered track horizon with anti-gravity ribbon and character portraits",
-    notableFor:"Anti-gravity sections that let the track fold over itself, and the visual benchmark the series still works from.",
-    salesMillions:8.46, uncertain:[] },
-  { id:"wiiu-splatoon", platform:"wiiu", title:"Splatoon", franchise:"Splatoon",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2015, genre:"Third-Person Shooter",
-    players:"1–8 online", mainStoryHours:6, completionistHours:40, difficulty:3,
-    cartridgeColor:"#ECEFF2", boxArtPalette:["#F2A02B","#2BC4E0","#E8342A","#1B1B1B"],
-    boxArtStyle:"Vivid ink-splattered field in clashing neon with bold character portraits",
-    notableFor:"A brand new Nintendo franchise that made a shooter about covering ground rather than killing people.",
-    salesMillions:4.94, uncertain:[] },
-  { id:"wiiu-smash4", platform:"wiiu", title:"Super Smash Bros. for Wii U", franchise:"Super Smash Bros.",
-    developer:"Sora Ltd. / Bandai Namco", publisher:"Nintendo", releaseYear:2014, genre:"Fighting",
-    players:"1–8 local / online", mainStoryHours:8, completionistHours:45, difficulty:3,
-    cartridgeColor:"#ECEFF2", boxArtPalette:["#1B1B24","#E8342A","#F5C518","#3B87D6"],
-    boxArtStyle:"Dark field with a fan of character portraits and a bold emblem",
-    notableFor:"Eight-player local matches, and the first Smash where downloadable fighters became a normal expectation.",
-    salesMillions:5.38, uncertain:[] },
-  { id:"wiiu-botw", platform:"wiiu", title:"The Legend of Zelda: Breath of the Wild", franchise:"Zelda",
-    developer:"Nintendo EPD", publisher:"Nintendo", releaseYear:2017, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:50, completionistHours:190, difficulty:3,
-    cartridgeColor:"#ECEFF2", boxArtPalette:["#2E6E4A","#D4AF37","#5AC8E8","#C4842B"],
-    boxArtStyle:"Vast open sky over a green plateau with a distant lone figure",
-    notableFor:"The Wii U's last major release and the Switch's launch title on the same day — the console's send-off was somebody else's opening.",
-    salesMillions:1.5, uncertain:["salesMillions"] },
-  { id:"wiiu-bayonetta2", platform:"wiiu", title:"Bayonetta 2", franchise:"Bayonetta",
-    developer:"PlatinumGames", publisher:"Nintendo", releaseYear:2014, genre:"Action",
-    players:"1–2 online co-op", mainStoryHours:11, completionistHours:25, difficulty:4,
-    cartridgeColor:"#ECEFF2", boxArtPalette:["#1B1B24","#8B2FA0","#D4AF37","#C4342A"],
-    boxArtStyle:"Dark ornate field with a single stylised figure portrait and gold filigree",
-    notableFor:"Only exists because Nintendo funded it after Sega passed, on a console its audience largely did not own.",
-    salesMillions:1, uncertain:["salesMillions"] },
-  { id:"wiiu-nsmbu", platform:"wiiu", title:"New Super Mario Bros. U", franchise:"Mario",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2012, genre:"Platformer",
-    players:"1–5 simultaneous", mainStoryHours:10, completionistHours:25, difficulty:3,
-    cartridgeColor:"#ECEFF2", boxArtPalette:["#5AA9E6","#E52521","#43B047","#F7D51D"],
-    boxArtStyle:"Bright blue sky over green hills with four character portraits",
-    notableFor:"A launch title where a fifth player could use the tablet to place platforms — the clearest pitch the Wii U ever made.",
-    salesMillions:5.82, uncertain:[] },
-  { id:"wiiu-pikmin3", platform:"wiiu", title:"Pikmin 3", franchise:"Pikmin",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2013, genre:"Real-Time Strategy",
-    players:"1–2 simultaneous", mainStoryHours:12, completionistHours:22, difficulty:3,
-    cartridgeColor:"#ECEFF2", boxArtPalette:["#43B047","#E8342A","#F5C518","#2E7EA0"],
-    boxArtStyle:"Macro garden floor in vivid green with tiny massed figures and giant leaves",
-    notableFor:"Nine years after Pikmin 2, with three captains to juggle and a food clock that makes every wasted day hurt.",
-    salesMillions:1.15, uncertain:[] },
-  { id:"wiiu-mariomaker", platform:"wiiu", title:"Super Mario Maker", franchise:"Mario",
-    developer:"Nintendo EAD", publisher:"Nintendo", releaseYear:2015, genre:"Level Creator",
-    players:"1 player", mainStoryHours:8, completionistHours:60, difficulty:2,
-    cartridgeColor:"#ECEFF2", boxArtPalette:["#F7D51D","#E52521","#5AA9E6","#43B047"],
-    boxArtStyle:"Bright grid field with tiled block motif and a stylus-drawn logo band",
-    notableFor:"Handed players thirty years of Mario parts and a stylus, and got back several million levels nobody could beat.",
-    salesMillions:4.04, uncertain:[] },
-  { id:"wiiu-xenobladex", platform:"wiiu", title:"Xenoblade Chronicles X", franchise:"Xeno",
-    developer:"Monolith Soft", publisher:"Nintendo", releaseYear:2015, genre:"RPG",
-    players:"1–32 online", mainStoryHours:65, completionistHours:150, difficulty:3,
-    cartridgeColor:"#ECEFF2", boxArtPalette:["#2E7EA0","#F2A02B","#1A1240","#C8CEDE"],
-    boxArtStyle:"Vast alien sky over a seamless landscape with a towering mech silhouette",
-    notableFor:"One continuous open world with no loading, and transforming mechs you have to earn a licence to pilot.",
-    salesMillions:0.85, uncertain:["salesMillions"] },
-
-  /* ---------------------------------------------------------- SWITCH
-     Sales are Nintendo's own reported figures through the quarter ending
-     June 2026 and keep moving; treated as point-in-time, not final.       */
-  { id:"switch-botw", platform:"switch", title:"The Legend of Zelda: Breath of the Wild", franchise:"Zelda",
-    developer:"Nintendo EPD", publisher:"Nintendo", releaseYear:2017, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:50, completionistHours:190, difficulty:3,
-    cartridgeColor:"#C8121E", boxArtPalette:["#2E6E4A","#D4AF37","#5AC8E8","#C4842B"],
-    boxArtStyle:"Vast open sky over a green plateau with a distant lone figure",
-    notableFor:"A launch title that let you walk to the final boss in under an hour, and rewrote what an open world was allowed to withhold.",
-    salesMillions:34.06, uncertain:["salesMillions"] },
-  { id:"switch-mk8d", platform:"switch", title:"Mario Kart 8 Deluxe", franchise:"Mario Kart",
-    developer:"Nintendo EPD", publisher:"Nintendo", releaseYear:2017, genre:"Racing",
-    players:"1–12 local / online", mainStoryHours:8, completionistHours:55, difficulty:3,
-    cartridgeColor:"#C8121E", boxArtPalette:["#E8342A","#F5C518","#3B87D6","#8B2FA0"],
-    boxArtStyle:"Bright checkered track horizon with anti-gravity ribbon and character portraits",
-    notableFor:"A Wii U port that outsold its host console many times over and became the best-selling Switch game.",
-    salesMillions:71.53, uncertain:["salesMillions"] },
-  { id:"switch-odyssey", platform:"switch", title:"Super Mario Odyssey", franchise:"Mario",
-    developer:"Nintendo EPD", publisher:"Nintendo", releaseYear:2017, genre:"3D Platformer",
-    players:"1–2 simultaneous", mainStoryHours:12, completionistHours:60, difficulty:3,
-    cartridgeColor:"#C8121E", boxArtPalette:["#F5C518","#E8342A","#3B87D6","#E8E4D8"],
-    boxArtStyle:"Bright city skyline under warm sky with a leaping figure and a hat motif",
-    notableFor:"Made the hat a second character you throw and possess things with, which unlocked eight hundred collectibles worth of ideas.",
-    salesMillions:30.8, uncertain:["salesMillions"] },
-  { id:"switch-newhorizons", platform:"switch", title:"Animal Crossing: New Horizons", franchise:"Animal Crossing",
-    developer:"Nintendo EPD", publisher:"Nintendo", releaseYear:2020, genre:"Life Simulation",
-    players:"1–8 local / online", mainStoryHours:60, completionistHours:400, difficulty:1,
-    cartridgeColor:"#C8121E", boxArtPalette:["#43B047","#5AC8E8","#F5C518","#E8A0B4"],
-    boxArtStyle:"Bright island field under wide sky with rounded character portraits and palm motif",
-    notableFor:"Launched three days after the first lockdowns began, which is the single largest piece of accidental timing in the medium.",
-    salesMillions:50.29, uncertain:["salesMillions"] },
-  { id:"switch-ultimate", platform:"switch", title:"Super Smash Bros. Ultimate", franchise:"Super Smash Bros.",
-    developer:"Sora Ltd. / Bandai Namco", publisher:"Nintendo", releaseYear:2018, genre:"Fighting",
-    players:"1–8 local / online", mainStoryHours:20, completionistHours:100, difficulty:3,
-    cartridgeColor:"#C8121E", boxArtPalette:["#1B1B24","#E8342A","#F5C518","#3B87D6"],
-    boxArtStyle:"Dark field with a dense fan of character portraits and a bold emblem",
-    notableFor:"Every fighter from every previous game, all at once, which nobody involved expected to be logistically possible.",
-    salesMillions:38.14, uncertain:["salesMillions"] },
-  { id:"switch-totk", platform:"switch", title:"The Legend of Zelda: Tears of the Kingdom", franchise:"Zelda",
-    developer:"Nintendo EPD", publisher:"Nintendo", releaseYear:2023, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:60, completionistHours:220, difficulty:3,
-    cartridgeColor:"#C8121E", boxArtPalette:["#1A2438","#D4AF37","#2BC4E0","#C4842B"],
-    boxArtStyle:"Vast sky over floating islands with a gold glyph motif and a lone figure",
-    notableFor:"Gave players a physics-accurate glue gun and then had to design a world that survives whatever they build with it.",
-    salesMillions:21, uncertain:["salesMillions"] },
-  { id:"switch-splatoon3", platform:"switch", title:"Splatoon 3", franchise:"Splatoon",
-    developer:"Nintendo EPD", publisher:"Nintendo", releaseYear:2022, genre:"Third-Person Shooter",
-    players:"1–8 online", mainStoryHours:8, completionistHours:60, difficulty:3,
-    cartridgeColor:"#C8121E", boxArtPalette:["#F2A02B","#2BC4E0","#E8342A","#1B1B1B"],
-    boxArtStyle:"Vivid ink-splattered field in clashing neon with bold character portraits",
-    notableFor:"Runs live seasonal events on a schedule, which is why it stayed near the top of Japanese charts for years.",
-    salesMillions:12, uncertain:["salesMillions"] },
-  { id:"switch-dread", platform:"switch", title:"Metroid Dread", franchise:"Metroid",
-    developer:"MercurySteam / Nintendo EPD", publisher:"Nintendo", releaseYear:2021, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:9, completionistHours:15, difficulty:4,
-    cartridgeColor:"#C8121E", boxArtPalette:["#0E1218","#2BC4E0","#E8732B","#8A9099"],
-    boxArtStyle:"Cold dark station corridor with an armoured figure lit in cyan",
-    notableFor:"Announced in 2005, cancelled, and finally shipped sixteen years later as the first new 2D Metroid in nineteen.",
-    salesMillions:3, uncertain:["salesMillions"] },
-  { id:"switch-arceus", platform:"switch", title:"Pokémon Legends: Arceus", franchise:"Pokémon",
-    developer:"Game Freak", publisher:"Nintendo", releaseYear:2022, genre:"Action RPG",
-    players:"1 player", mainStoryHours:27, completionistHours:65, difficulty:2,
-    cartridgeColor:"#C8121E", boxArtPalette:["#2E4A7A","#D4AF37","#43B047","#E8E4D8"],
-    boxArtStyle:"Wide misty valley under pale sky with a distant creature silhouette",
-    notableFor:"Threw out the battle-first loop for open-field catching, which is the first real structural rethink the series managed.",
-    salesMillions:15, uncertain:["salesMillions"] },
-  { id:"switch-threehouses", platform:"switch", title:"Fire Emblem: Three Houses", franchise:"Fire Emblem",
-    developer:"Intelligent Systems / Koei Tecmo", publisher:"Nintendo", releaseYear:2019, genre:"Tactical RPG",
-    players:"1 player", mainStoryHours:50, completionistHours:200, difficulty:3,
-    cartridgeColor:"#C8121E", boxArtPalette:["#1A1240","#C4342A","#D4AF37","#2E7EA0"],
-    boxArtStyle:"Deep indigo field with an ornate crest and three banner portraits",
-    notableFor:"Four routes that reuse the same cast as allies or enemies depending on a choice you make in the first hour.",
-    salesMillions:4, uncertain:["salesMillions"] },
-
-  /* ---------------------------------------------------------- SWITCH 2
-     This platform launched in June 2025 and its library is still filling
-     out. Figures below are Nintendo's reported sales through the quarter
-     ending June 2026 and every one is flagged as a moving target.        */
-  { id:"sw2-mkworld", platform:"switch2", title:"Mario Kart World", franchise:"Mario Kart",
-    developer:"Nintendo EPD", publisher:"Nintendo", releaseYear:2025, genre:"Racing",
-    players:"1–24 local / online", mainStoryHours:10, completionistHours:60, difficulty:3,
-    cartridgeColor:"#B01420", boxArtPalette:["#E8342A","#F5C518","#3B87D6","#43B047"],
-    boxArtStyle:"Bright open-road horizon with a fan of character portraits and a globe motif",
-    notableFor:"A launch title with one continuous drivable world between courses, and twenty-four racers on a grid.",
-    salesMillions:15.39, uncertain:["salesMillions","mainStoryHours","completionistHours"] },
-  { id:"sw2-bananza", platform:"switch2", title:"Donkey Kong Bananza", franchise:"Donkey Kong",
-    developer:"Nintendo EPD", publisher:"Nintendo", releaseYear:2025, genre:"3D Platformer",
-    players:"1–2 simultaneous", mainStoryHours:15, completionistHours:35, difficulty:3,
-    cartridgeColor:"#B01420", boxArtPalette:["#12200E","#C4842B","#F5C518","#3FA34D"],
-    boxArtStyle:"Dark subterranean strata in warm earth tones with a large ape portrait",
-    notableFor:"Built the whole game around destructible terrain, so the fastest route through a level is usually straight down.",
-    salesMillions:4.78, uncertain:["salesMillions","mainStoryHours","completionistHours"] },
-  { id:"sw2-legendsza", platform:"switch2", title:"Pokémon Legends: Z-A", franchise:"Pokémon",
-    developer:"Game Freak", publisher:"The Pokémon Company / Nintendo", releaseYear:2025, genre:"Action RPG",
-    players:"1 player", mainStoryHours:30, completionistHours:70, difficulty:2,
-    cartridgeColor:"#B01420", boxArtPalette:["#2E4A7A","#F5C518","#8B2FA0","#E8E4D8"],
-    boxArtStyle:"Urban skyline at dusk with a large creature silhouette and gold accents",
-    notableFor:"Set entirely inside one redeveloping city, following the open-field catching that Legends: Arceus started.",
-    salesMillions:3.99, uncertain:["salesMillions","mainStoryHours","completionistHours","genre"] },
-  { id:"sw2-pokopia", platform:"switch2", title:"Pokémon Pokopia", franchise:"Pokémon",
-    developer:"Game Freak / Omega Force", publisher:"The Pokémon Company / Nintendo", releaseYear:2025, genre:"Life Simulation",
-    players:"1 player", mainStoryHours:40, completionistHours:120, difficulty:1,
-    cartridgeColor:"#B01420", boxArtPalette:["#43B047","#5AC8E8","#F5C518","#E8A0B4"],
-    boxArtStyle:"Bright meadow field under wide sky with rounded creature portraits",
-    notableFor:"A building and living game rather than a battler, developed with the Dynasty Warriors studio.",
-    salesMillions:3.68, uncertain:["salesMillions","releaseYear","genre","mainStoryHours","completionistHours"] },
-  { id:"sw2-kirbyair", platform:"switch2", title:"Kirby Air Riders", franchise:"Kirby",
-    developer:"Bandai Namco Studios / Sora Ltd.", publisher:"Nintendo", releaseYear:2025, genre:"Racing",
-    players:"1–8 local / online", mainStoryHours:8, completionistHours:40, difficulty:2,
-    cartridgeColor:"#B01420", boxArtPalette:["#F2A8C4","#5AC8E8","#F5C518","#E8342A"],
-    boxArtStyle:"Soft pastel sky over cloud horizon with rounded craft and bright ribbons",
-    notableFor:"Masahiro Sakurai's return to Kirby Air Ride, twenty-two years after the GameCube original.",
-    salesMillions:1.9, uncertain:["salesMillions","mainStoryHours","completionistHours"] },
-  { id:"sw2-prime4", platform:"switch2", title:"Metroid Prime 4: Beyond", franchise:"Metroid",
-    developer:"Retro Studios", publisher:"Nintendo", releaseYear:2025, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:18, completionistHours:30, difficulty:3,
-    cartridgeColor:"#B01420", boxArtPalette:["#0E1218","#E8732B","#2BC4E0","#8A9099"],
-    boxArtStyle:"Cold alien vista under a dark sky with an armoured figure lit orange and cyan",
-    notableFor:"Announced in 2017, restarted from scratch in 2019, and finally released in December 2025 on both Switch generations.",
-    salesMillions:null, uncertain:["salesMillions","mainStoryHours","completionistHours"] },
-  { id:"sw2-hyrulewarriors", platform:"switch2", title:"Hyrule Warriors: Age of Imprisonment", franchise:"Zelda",
-    developer:"Omega Force", publisher:"Nintendo", releaseYear:2025, genre:"Musou Action",
-    players:"1–2 simultaneous", mainStoryHours:25, completionistHours:70, difficulty:3,
-    cartridgeColor:"#B01420", boxArtPalette:["#1A2438","#D4AF37","#2BC4E0","#C4342A"],
-    boxArtStyle:"Dark battlefield under a gold-glyph sky with massed figures and a lone banner",
-    notableFor:"The Warriors-style prequel to Tears of the Kingdom, set during the Imprisoning War the main game only tells you about.",
-    salesMillions:1, uncertain:["salesMillions","developer","mainStoryHours","completionistHours"] },
-  { id:"sw2-jamboree", platform:"switch2", title:"Super Mario Party Jamboree — Switch 2 Edition", franchise:"Mario Party",
-    developer:"Nintendo Cube", publisher:"Nintendo", releaseYear:2025, genre:"Party",
-    players:"1–4 local / online", mainStoryHours:6, completionistHours:40, difficulty:1,
-    cartridgeColor:"#B01420", boxArtPalette:["#E8342A","#F5C518","#3B87D6","#43B047"],
-    boxArtStyle:"Bright festival field with confetti, board-game tiles and character portraits",
-    notableFor:"An enhanced re-release that adds camera and microphone modes built for the new hardware.",
-    salesMillions:1.15, uncertain:["salesMillions","developer","mainStoryHours","completionistHours"] },
-  { id:"sw2-botw2", platform:"switch2", title:"Breath of the Wild — Nintendo Switch 2 Edition", franchise:"Zelda",
-    developer:"Nintendo EPD", publisher:"Nintendo", releaseYear:2025, genre:"Action-Adventure",
-    players:"1 player", mainStoryHours:50, completionistHours:190, difficulty:3,
-    cartridgeColor:"#B01420", boxArtPalette:["#2E6E4A","#D4AF37","#5AC8E8","#C4842B"],
-    boxArtStyle:"Vast open sky over a green plateau with a distant lone figure",
-    notableFor:"A launch-window upgrade with higher resolution and frame rate, plus a companion app tie-in.",
-    salesMillions:null, uncertain:["salesMillions"] },
-  { id:"sw2-dragxdrive", platform:"switch2", title:"Drag x Drive", franchise:"—",
-    developer:"Nintendo EPD", publisher:"Nintendo", releaseYear:2025, genre:"Sports",
-    players:"1–6 online", mainStoryHours:5, completionistHours:20, difficulty:2,
-    cartridgeColor:"#B01420", boxArtPalette:["#2BC4E0","#F2A02B","#1B1B24","#E8E4D8"],
-    boxArtStyle:"Clean court field in cyan and orange with angular motion ribbons",
-    notableFor:"Three-on-three wheelchair basketball played by sliding both Joy-Con like computer mice — the clearest demo of the new hardware trick.",
-    salesMillions:null, uncertain:["salesMillions","mainStoryHours","completionistHours"] },
-];
+const _inflight = {};
+function loadPlatformGames(id) {
+  const have = window.NL && window.NL.games && window.NL.games[id];
+  if (have) return Promise.resolve(have);
+  if (_inflight[id]) return _inflight[id];
+  _inflight[id] = new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "data/games/" + id + ".js";
+    s.async = true;
+    s.onload = () => resolve((window.NL.games && window.NL.games[id]) || []);
+    s.onerror = () => { delete _inflight[id]; reject(new Error("could not load data/games/" + id + ".js")); };
+    document.head.appendChild(s);
+  });
+  return _inflight[id];
+}
 
 /* ================================================================
    DERIVED HELPERS
@@ -1793,9 +674,25 @@ function lum(hex){
   const n = parseInt(h.length===3 ? h.split("").map(c=>c+c).join("") : h, 16);
   return 0.2126*((n>>16)&255) + 0.7152*((n>>8)&255) + 0.0722*(n&255);
 }
-const pal = (g,i,fb) => (g.boxArtPalette && g.boxArtPalette[i]) || fb;
+/* A catalogue entry with no sampled palette still needs a cover. Derive a
+   stable one from the title hash so it is consistent across reloads and
+   distinct from its neighbours on the shelf. */
+const FALLBACK_PALETTES = [
+  ["#2E4A7A","#C4342A","#E8A33D","#E8E4D8"], ["#1D3B2A","#D8A33D","#5AA9E6","#E8E4D8"],
+  ["#3A2A5E","#E8732B","#7B4FBF","#E8E8F0"], ["#5A2A2A","#F2C14E","#3FA34D","#E8E4D8"],
+  ["#14303B","#2BC4E0","#F2A02B","#D8DCE4"], ["#402A18","#C4842B","#8FA43F","#F0E8D8"],
+];
+const pal = (g,i,fb) => {
+  if (g.boxArtPalette && g.boxArtPalette[i]) return g.boxArtPalette[i];
+  const p = FALLBACK_PALETTES[hashOf(g.id) % FALLBACK_PALETTES.length];
+  return p[i] || fb;
+};
 /* brightest swatch — used for light sources so a dark accent never becomes "the sun" */
-const brightest = g => (g.boxArtPalette || ["#ffffff"]).reduce((a,b)=> lum(b)>lum(a)?b:a);
+const brightest = g => {
+  const p = (g.boxArtPalette && g.boxArtPalette.length)
+    ? g.boxArtPalette : FALLBACK_PALETTES[hashOf(g.id) % FALLBACK_PALETTES.length];
+  return p.reduce((a,b)=> lum(b)>lum(a)?b:a);
+};
 const fmtHours = h => (h==null ? "—" : (h%1===0 ? String(h) : h.toFixed(1)) + " h");
 
 /* boxArtStyle text -> which procedural composition to draw.
@@ -2142,14 +1039,32 @@ function GameBox({ game, platform, index, onOpen, registerNode }){
    keeps it viable at hundreds of packages rather than ten.
    ================================================================ */
 function useParallax(enabled){
-  const nodes = useRef(new Set());
+  const onscreen = useRef(new Set());
   const pointer = useRef({ x:-9999, y:-9999, active:false });
   const raf = useRef(0);
+  const io = useRef(null);
+
+  /* An IntersectionObserver keeps the frame loop's working set to what is
+     actually on screen. The old version measured every registered card every
+     frame — fine at 140 mounted, ruinous once a full catalogue is paged in,
+     because getBoundingClientRect forces layout per node per frame. */
+  if (!io.current && typeof IntersectionObserver !== "undefined") {
+    io.current = new IntersectionObserver(entries => {
+      entries.forEach(e => {
+        if (e.isIntersecting) onscreen.current.add(e.target);
+        else { onscreen.current.delete(e.target); e.target.style.setProperty("--rx","0deg"); e.target.style.setProperty("--ry","0deg"); }
+      });
+    }, { rootMargin: "220px 0px" });
+  }
 
   const registerNode = useCallback(node => {
     if (!node) return;
-    nodes.current.add(node);
-    return () => nodes.current.delete(node);
+    if (io.current) io.current.observe(node);
+    else onscreen.current.add(node);              // no IO support: fall back to always-on
+    return () => {
+      if (io.current) io.current.unobserve(node);
+      onscreen.current.delete(node);
+    };
   }, []);
 
   useEffect(() => {
@@ -2162,10 +1077,9 @@ function useParallax(enabled){
     const onLeave = () => { pointer.current.active = false; };
     const tick = () => {
       const p = pointer.current;
-      nodes.current.forEach(node => {
-        if (!node.isConnected){ nodes.current.delete(node); return; }
+      onscreen.current.forEach(node => {
+        if (!node.isConnected){ onscreen.current.delete(node); return; }
         const r = node.getBoundingClientRect();
-        if (r.bottom < -180 || r.top > window.innerHeight + 180) return;   // offscreen: skip
         if (!p.active){
           node.style.setProperty("--rx","0deg"); node.style.setProperty("--ry","0deg");
           node.classList.remove("is-tracking"); return;
@@ -2198,6 +1112,8 @@ function useParallax(enabled){
       cancelAnimationFrame(raf.current);
     };
   }, [enabled]);
+
+  useEffect(() => () => { if (io.current) io.current.disconnect(); }, []);
 
   return registerNode;
 }
@@ -2430,11 +1346,22 @@ const MediaObject = ({ game, platform }) =>
    Values are printed on the bars; no legend lookup required.
    ================================================================ */
 function TimeBars({ game, scaleMax, scaleLabel }){
+  /* Most of the catalogue has no documented play time. Rather than invent one,
+     the row is dropped; if neither figure exists the whole block says so. */
   const rows = [
     { key:"main", label:"Main story",    hours:game.mainStoryHours,     cls:"bar-main", est:isEst(game,"mainStoryHours") },
     { key:"comp", label:"Completionist", hours:game.completionistHours, cls:"bar-comp", est:isEst(game,"completionistHours") },
-  ];
+  ].filter(r => r.hours != null);
   const anyOverflow = rows.some(r => r.hours > scaleMax);
+
+  if (!rows.length) {
+    return (
+      <div className="no-data">
+        No documented play times for this title. Community timing data covers only a
+        slice of the catalogue, and an estimate here would be invention rather than data.
+      </div>
+    );
+  }
   return (
     <div>
       {rows.map((r,i)=>(
@@ -2465,6 +1392,7 @@ function TimeBars({ game, scaleMax, scaleLabel }){
 }
 
 function Difficulty({ level }){
+  if (level == null) return <span style={{ color:"var(--text-faint)" }}>Not rated</span>;
   return (
     <div className="flex items-center gap-1" role="img" aria-label={`Difficulty ${level} of 5`}>
       {[1,2,3,4,5].map(n => <span key={n} className={"pip"+(n<=level?" on":"")} />)}
@@ -2551,16 +1479,23 @@ function Detail({ game, platform, scaleMax, onClose, onPrev, onNext, position })
                 <div className="mt-6">
                   <div className="meta-label mb-2">Box art palette</div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    {game.boxArtPalette.map(c => <span key={c} className="swatch" style={{ background:c }} title={c} />)}
+                    {(game.boxArtPalette || []).map(c => <span key={c} className="swatch" style={{ background:c }} title={c} />)}
+                    {!(game.boxArtPalette || []).length &&
+                      <span className="est">Not sampled — cover uses a derived palette</span>}
                   </div>
                   <div className="mt-3 text-sm leading-relaxed" style={{ color:"var(--text-dim)" }}>
-                    {game.boxArtStyle}
+                    {game.boxArtStyle || "No cover note — the composition is picked from genre."}
                   </div>
                 </div>
               </div>
 
               <div>
-                <div className="text-lg leading-relaxed mb-6" style={{ color:"#ddd6ca" }}>{game.notableFor}</div>
+                {game.notableFor
+                  ? <div className="text-lg leading-relaxed mb-6" style={{ color:"#ddd6ca" }}>{game.notableFor}</div>
+                  : <div className="no-data mb-6">
+                      No write-up yet — the editorial pass covers the titles with a story to tell,
+                      and this one is still waiting its turn.
+                    </div>}
 
                 <div className="mb-6">
                   <div className="meta-label mb-3">Time to beat</div>
@@ -2576,7 +1511,9 @@ function Detail({ game, platform, scaleMax, onClose, onPrev, onNext, position })
                   <Meta label="Difficulty">
                     <div className="flex items-center gap-3">
                       <Difficulty level={game.difficulty} />
-                      <span className="tabular-nums text-sm" style={{ color:"var(--text-dim)" }}>{game.difficulty}/5</span>
+                      {game.difficulty != null && (
+                        <span className="tabular-nums text-sm" style={{ color:"var(--text-dim)" }}>{game.difficulty}/5</span>
+                      )}
                     </div>
                   </Meta>
                   <Meta label="Sales">
@@ -2587,9 +1524,11 @@ function Detail({ game, platform, scaleMax, onClose, onPrev, onNext, position })
                         </span>}
                   </Meta>
                   <Meta label="Completion delta">
-                    <span className="tabular-nums">
-                      +{fmtHours(Math.round((game.completionistHours - game.mainStoryHours)*10)/10)}
-                    </span>
+                    {game.completionistHours != null && game.mainStoryHours != null
+                      ? <span className="tabular-nums">
+                          +{fmtHours(Math.round((game.completionistHours - game.mainStoryHours)*10)/10)}
+                        </span>
+                      : <span style={{ color:"var(--text-faint)" }}>—</span>}
                   </Meta>
                 </div>
 
@@ -2632,14 +1571,14 @@ const SORTS = {
   "year-desc":   { label:"Year — newest first",    fn:(a,b)=> b.releaseYear-a.releaseYear || a.title.localeCompare(b.title) },
   "title-asc":   { label:"Title — A to Z",         fn:(a,b)=> a.title.localeCompare(b.title) },
   "title-desc":  { label:"Title — Z to A",         fn:(a,b)=> b.title.localeCompare(a.title) },
-  "comp-asc":    { label:"Completion — shortest",  fn:(a,b)=> a.completionistHours-b.completionistHours },
-  "comp-desc":   { label:"Completion — longest",   fn:(a,b)=> b.completionistHours-a.completionistHours },
-  "main-desc":   { label:"Main story — longest",   fn:(a,b)=> b.mainStoryHours-a.mainStoryHours },
+  /* undocumented play times sort to the end rather than to zero */
+  "comp-asc":    { label:"Completion — shortest",  fn:(a,b)=> (a.completionistHours ?? Infinity)-(b.completionistHours ?? Infinity) },
+  "comp-desc":   { label:"Completion — longest",   fn:(a,b)=> (b.completionistHours ?? -1)-(a.completionistHours ?? -1) },
+  "main-desc":   { label:"Main story — longest",   fn:(a,b)=> (b.mainStoryHours ?? -1)-(a.mainStoryHours ?? -1) },
   "sales-desc":  { label:"Sales — highest",        fn:(a,b)=> (b.salesMillions||-1)-(a.salesMillions||-1) },
   "platform":    { label:"Platform — by era",      fn:(a,b)=> PLATFORM_ORDER[a.platform]-PLATFORM_ORDER[b.platform]
                                                              || a.releaseYear-b.releaseYear || a.title.localeCompare(b.title) },
 };
-const PLATFORM_ORDER = Object.fromEntries(PLATFORMS.map((p,i)=>[p.id,i]));
 const PAGE = 60;   // render window — keeps a full catalogue from mounting at once
 const ALL_ACCENT = "#E8A33D";
 
@@ -2651,6 +1590,10 @@ function App(){
   const [sort, setSort] = useState("year-asc");
   const [openId, setOpenId] = useState(null);
   const [limit, setLimit] = useState(PAGE);
+  /* catalogues arrive per console; seeded with anything already on window */
+  const [catalogues, setCatalogues] = useState(() => ({ ...((window.NL && window.NL.games) || {}) }));
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(null);
 
   const isCoarse = useMemo(() =>
     typeof window !== "undefined" && window.matchMedia
@@ -2660,23 +1603,44 @@ function App(){
   const activePlatform = platformId === "all" ? null : PLATFORM_BY_ID[platformId];
   const accent = activePlatform ? activePlatform.accent : ALL_ACCENT;
 
-  /* counts per console, straight off the data */
-  const counts = useMemo(() => {
-    const m = {};
-    GAMES.forEach(g => { m[g.platform] = (m[g.platform]||0)+1; });
-    return m;
-  }, []);
+  /* Rail counts come from data/counts.js, not from loaded rows, so the rail
+     shows real totals before any catalogue has been fetched. */
+  const counts = COUNTS;
+
+  /* Fetch whatever the current selection needs, once. */
+  useEffect(() => {
+    const need = platformId === "all" ? PLATFORMS.map(p => p.id) : [platformId];
+    const missing = need.filter(id => !catalogues[id]);
+    if (!missing.length) return;
+    let cancelled = false;
+    setLoading(true); setLoadError(null);
+    Promise.all(missing.map(loadPlatformGames))
+      .then(() => { if (cancelled) return;
+        setCatalogues({ ...((window.NL && window.NL.games) || {}) }); setLoading(false); })
+      .catch(err => { if (cancelled) return; setLoadError(err.message); setLoading(false); });
+    return () => { cancelled = true; };
+  }, [platformId, catalogues]);
 
   /* everything in scope for the current console selection */
   const scoped = useMemo(
-    () => platformId === "all" ? GAMES : GAMES.filter(g => g.platform === platformId),
-    [platformId]);
+    () => platformId === "all"
+      ? PLATFORMS.flatMap(p => catalogues[p.id] || [])
+      : (catalogues[platformId] || []),
+    [platformId, catalogues]);
 
   /* filter menus are derived from the scope, so they never offer a dead option */
+  /* Only series with two or more titles get a menu entry — at full catalogue
+     size a one-per-franchise list would be hundreds of dead options. Standalone
+     titles are reachable as a single grouped option, and search finds the rest. */
   const franchises = useMemo(() => {
     const m = new Map();
     scoped.forEach(g => m.set(g.franchise, (m.get(g.franchise)||0)+1));
-    return [...m.entries()].sort((a,b)=> b[1]-a[1] || a[0].localeCompare(b[0]));
+    const solo = m.get("—") || 0;
+    m.delete("—");
+    const list = [...m.entries()].filter(([, c]) => c >= 2)
+      .sort((a,b)=> b[1]-a[1] || a[0].localeCompare(b[0]));
+    if (solo) list.push(["—", solo]);
+    return list;
   }, [scoped]);
   const genres = useMemo(() => {
     const m = new Map();
@@ -2691,7 +1655,10 @@ function App(){
      nothing is hidden, only the bar is bounded. */
   const scaleByPlatform = useMemo(() => {
     const byPlatform = {};
-    GAMES.forEach(g => { (byPlatform[g.platform] = byPlatform[g.platform] || []).push(g.completionistHours); });
+    Object.values(catalogues).flat().forEach(g => {
+      if (g.completionistHours == null) return;          // undocumented rows do not set the ceiling
+      (byPlatform[g.platform] = byPlatform[g.platform] || []).push(g.completionistHours);
+    });
     const out = {};
     Object.entries(byPlatform).forEach(([k, arr]) => {
       const sorted = arr.slice().sort((a,b)=>a-b);
@@ -2699,7 +1666,7 @@ function App(){
       out[k] = Math.max(5, Math.ceil(p85/5)*5);
     });
     return out;
-  }, []);
+  }, [catalogues]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -2739,7 +1706,7 @@ function App(){
           <div className="hairline mt-4 mb-4" style={{ maxWidth:460, marginLeft:"auto", marginRight:"auto" }} />
           <p className="text-sm mx-auto max-w-2xl leading-relaxed" style={{ color:"var(--text-dim)" }}>
             Every box, case, cartridge, card, disc and seal below is drawn in CSS — no images, no fonts, no
-            network. {PLATFORMS.length} platforms, {GAMES.length} demo titles, built to hold the full catalogue.
+            network. {PLATFORMS.length} platforms, {TOTAL_TITLES.toLocaleString()} titles.
           </p>
         </header>
 
@@ -2756,7 +1723,7 @@ function App(){
               </span>
               <span>
                 <span className="chip-name">Everything</span>
-                <span className="chip-meta block">1985–2025 · {GAMES.length}</span>
+                <span className="chip-meta block">1985–2025 · {TOTAL_TITLES.toLocaleString()}</span>
               </span>
             </button>
             {PLATFORMS.map(p => (
@@ -2797,8 +1764,9 @@ function App(){
             </div>
             <select className="field px-3 py-2 text-sm" style={{ flex:"1 1 140px", minWidth:0 }} value={franchise}
               onChange={e=>setFranchise(e.target.value)} aria-label="Filter by franchise">
-              <option value="all">All franchises ({scoped.length})</option>
-              {franchises.map(([f,n]) => <option key={f} value={f}>{f} ({n})</option>)}
+              <option value="all">All franchises ({scoped.length.toLocaleString()})</option>
+              {franchises.map(([f,n]) =>
+                <option key={f} value={f}>{f === "—" ? "Standalone titles" : f} ({n})</option>)}
             </select>
             <select className="field px-3 py-2 text-sm" style={{ flex:"1 1 130px", minWidth:0 }} value={genre}
               onChange={e=>setGenre(e.target.value)} aria-label="Filter by genre">
@@ -2810,7 +1778,7 @@ function App(){
               {Object.entries(SORTS).map(([k,v]) => <option key={k} value={k}>{v.label}</option>)}
             </select>
             <div className="count-pill rounded-full px-3 py-2 text-xs whitespace-nowrap tabular-nums">
-              {visible.length} / {scoped.length} SHOWING
+              {visible.length.toLocaleString()} / {scoped.length.toLocaleString()} SHOWING
             </div>
             {filtered && (
               <button className="chip px-3 py-2 text-xs cursor-pointer transition" onClick={reset}>Clear ✕</button>
@@ -2819,7 +1787,20 @@ function App(){
         </div>
 
         {/* ---- shelf ---- */}
-        {visible.length === 0 ? (
+        {loadError ? (
+          <div className="text-center py-16">
+            <div className="display-face text-3xl mb-3" style={{ color:"var(--text-faint)" }}>Catalogue unavailable</div>
+            <p className="text-sm mx-auto max-w-lg leading-relaxed" style={{ color:"var(--text-dim)" }}>
+              {loadError}. The catalogue files load as scripts from <code>data/games/</code> —
+              if you opened this from a zip, make sure that folder came with it.
+            </p>
+          </div>
+        ) : loading && scoped.length === 0 ? (
+          <div className="text-center py-16">
+            <div className="shelf-spinner mx-auto mb-4" />
+            <p className="est">Loading catalogue…</p>
+          </div>
+        ) : visible.length === 0 ? (
           <div className="text-center py-16">
             <div className="display-face text-3xl mb-3" style={{ color:"var(--text-faint)" }}>Empty shelf</div>
             <p className="text-sm" style={{ color:"var(--text-dim)" }}>

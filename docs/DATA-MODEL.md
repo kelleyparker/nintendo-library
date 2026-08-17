@@ -1,7 +1,20 @@
 # Data model
 
-Two arrays near the top of the `<script type="text/babel">` block in `index.html` drive
-the entire page. Nothing else needs to change to grow the catalogue.
+The page is driven entirely by data files under `data/`. `index.html` holds renderers
+and no catalogue content.
+
+```
+data/platforms.js          NL.platforms — the 14 console specs, loaded eagerly
+data/counts.js             NL.counts    — title counts per console, loaded eagerly
+data/games/<platform>.js   NL.games[id] — one catalogue per console, loaded on demand
+```
+
+They are `.js` rather than `.json` because `<script>` tags work over `file://` and
+`fetch()` does not — splitting the data out should not cost the ability to double-click
+the page. Each catalogue is injected the first time its shelf is opened.
+
+**`data/games/nes.js` is generated.** Edit `scripts/curated/nes.js` or the harvest TSVs
+and re-run `node scripts/build-catalogue.js`. Every other catalogue is hand-maintained.
 
 ---
 
@@ -20,15 +33,20 @@ One flat array. Every title on every platform lives here.
 | `releaseYear` | number | **North American** release. |
 | `genre` | string | Powers the genre filter. |
 | `players` | string | Free text, e.g. `"1–2 alternating"`, `"1–8 local / online"`. |
-| `mainStoryHours` | number | Critical path. |
-| `completionistHours` | number | 100% / everything. |
-| `difficulty` | 1–5 | Rendered as pips. |
+| `mainStoryHours` | number \| null | Critical path. `null` when undocumented — the bar is dropped, not guessed. |
+| `completionistHours` | number \| null | 100% / everything. Same rule. |
+| `difficulty` | 1–5 \| null | Rendered as pips; `null` shows "Not rated". |
 | `cartridgeColor` | hex | The physical media colour — cartridge plastic, card shell, or disc tint. |
-| `boxArtPalette` | hex[3–4] | Sampled from the real cover. Drives the procedural art. |
-| `boxArtStyle` | string | Human-readable **and** keyword-matched to pick a composition. See below. |
-| `notableFor` | string | One sentence. |
+| `boxArtPalette` | hex[3–4] \| null | Sampled from the real cover. `null` falls back to a palette derived from the id hash, so the cover still renders and still differs from its neighbours. |
+| `boxArtStyle` | string \| null | Human-readable **and** keyword-matched to pick a composition. See below. |
+| `notableFor` | string \| null | One sentence. `null` is normal — the editorial pass is a separate job from the data pass. |
 | `salesMillions` | number \| null | `null` when not reliably documented. Do not invent one. |
-| `uncertain` | string[] | Field names that are estimates rather than firm figures. |
+| `uncertain` | string[] | Field names that are estimates or inferences rather than firm figures. |
+
+Every nullable field above is nullable *on purpose*. The catalogue is mostly long tail:
+obscure sports titles and licensed tie-ins for which no play-time, difficulty or sales
+data exists anywhere. The renderer states that plainly rather than papering over it, and
+the `≈` marker keeps its meaning because it is not applied to everything.
 
 ### `uncertain`
 
